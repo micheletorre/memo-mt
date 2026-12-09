@@ -1,0 +1,798 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowRight,
+  CalendarClock,
+  Check,
+  Edit3,
+  Hash,
+  Loader2,
+  LogOut,
+  MapPin,
+  Mic,
+  MicOff,
+  Package,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { MemoryRecord, SearchSynthesis, SessionUser } from "@/lib/types";
+
+interface MemoryConsoleProps {
+  user: SessionUser;
+  initialMemories: MemoryRecord[];
+  initialLocations: string[];
+  initialTotalCount: number;
+  dbConfigured: boolean;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+const EVENT_LABELS: Record<string, { label: string; color: string }> = {
+  move: {
+    label: "Spostamento",
+    color: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+  },
+  inventory: {
+    label: "Posizione",
+    color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+  },
+  reminder: {
+    label: "Promemoria",
+    color: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  },
+  note: {
+    label: "Appunto",
+    color: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+  },
+};
+
+function formatDateTime(iso: string): { full: string; relative: string } {
+  const date = new Date(iso);
+  const full = new Intl.DateTimeFormat("it-IT", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+
+  const diffMs = Date.now() - date.getTime();
+  const diffMin = Math.floor(diffMs / 60_000);
+  let relative = "adesso";
+  if (diffMin >= 1 && diffMin < 60) relative = `${diffMin} min fa`;
+  else if (diffMin >= 60 && diffMin < 1440) {
+    const h = Math.floor(diffMin / 60);
+    relative = `${h} ${h === 1 ? "ora" : "ore"} fa`;
+  } else if (diffMin >= 1440) {
+    const d = Math.floor(diffMin / 1440);
+    relative = `${d} ${d === 1 ? "giorno" : "giorni"} fa`;
+  }
+  return { full, relative };
+}
+
+function HighlightText({ text, query }: { text: string; query: string }) {
+  const clean = query.trim();
+  if (!clean) return <>{text}</>;
+  const words = clean
+    .split(/\s+/)
+    .filter((w) => w.length > 1)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (words.length === 0) return <>{text}</>;
+
+  const regex = new RegExp(`(${words.join("|")})`, "gi");
+  const parts = text.split(regex);
+  return (
+    <>
+      {parts.map((part, idx) =>
+        regex.test(part) ? (
+          <mark
+            key={idx}
+            className="rounded bg-cyan-400/20 px-1 py-0.5 text-cyan-200 ring-1 ring-cyan-400/30"
+          >
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        )
+      )}
+    </>
+  );
+}
+
+export default function MemoryConsole({
+  user,
+  initialMemories,
+  initialLocations,
+  initialTotalCount,
+  dbConfigured,
+}: MemoryConsoleProps) {
+  const [memories, setMemories] = useState<MemoryRecord[]>(initialMemories);
+  const [locations, setLocations] = useState<string[]>(initialLocations);
+  const [totalCount, setTotalCount] = useState<number>(initialTotalCount);
+
+  const [input, setInput] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState<string>("");
+  const [synthesis, setSynthesis] = useState<SearchSynthesis | null>(null);
+
+  const [isSearching, setIsSearching] = useState(false);
+  const [isSynthesizing, setIsSynthesizing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [isListening, setIsListening] = useState(false);
+
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const router = useRouter();
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3200);
+  }, []);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const fetchMemories = useCallback(
+    async (q: string, loc: string, withSynthesis = false) => {
+      if (!dbConfigured) return;
+      if (withSynthesis) setIsSynthesizing(true);
+      else setIsSearching(true);
+      setErrorMsg(null);
+
+      try {
+        const params = new URLSearchParams();
+        if (q.trim()) params.set("q", q.trim());
+        if (loc.trim()) params.set("location", loc.trim());
+        if (withSynthesis && q.trim()) params.set("synthesize", "1");
+
+        const res = await fetch(`/api/memories?${params.toString()}`, {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Errore di caricamento");
+        }
+        setMemories(data.memories ?? []);
+        setLocations(data.locations ?? []);
+        setTotalCount(data.totalCount ?? 0);
+        setSynthesis(data.synthesis ?? null);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Errore imprevisto");
+      } finally {
+        setIsSearching(false);
+        setIsSynthesizing(false);
+      }
+    },
+    [dbConfigured]
+  );
+
+  // Debounced live search as the user types
+  useEffect(() => {
+    if (!dbConfigured) return;
+    const trimmed = input.trim();
+    const timer = setTimeout(() => {
+      if (trimmed.length === 0) {
+        setSynthesis(null);
+      }
+      void fetchMemories(trimmed, selectedLocation, false);
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [input, selectedLocation, dbConfigured, fetchMemories]);
+
+  const handleSave = async (textOverride?: string) => {
+    const raw = (textOverride ?? input).trim();
+    if (!raw || isSaving) return;
+
+    setIsSaving(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/memories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_text: raw }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Impossibile salvare la nota");
+      }
+      setInput("");
+      setSynthesis(null);
+      setSelectedLocation("");
+      showToast("Salvato nella tua memoria");
+      await fetchMemories("", "", false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Errore salvataggio");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleAskAI = async () => {
+    const q = input.trim();
+    if (!q) return;
+    await fetchMemories(q, selectedLocation, true);
+  };
+
+  const handleDelete = async (id: string) => {
+    try {
+      const res = await fetch(`/api/memories/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Eliminazione fallita");
+      setMemories((prev) => prev.filter((m) => m.id !== id));
+      setTotalCount((c) => Math.max(0, c - 1));
+      showToast("Appunto eliminato");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Errore eliminazione");
+    }
+  };
+
+  const handleUpdate = async (id: string) => {
+    const raw = editingText.trim();
+    if (!raw) return;
+    try {
+      const res = await fetch(`/api/memories/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_text: raw }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Aggiornamento fallito");
+      setMemories((prev) =>
+        prev.map((m) => (m.id === id ? (data.memory as MemoryRecord) : m))
+      );
+      setEditingId(null);
+      showToast("Appunto aggiornato");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Errore aggiornamento");
+    }
+  };
+
+  const toggleVoice = () => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const w = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setErrorMsg("Dettatura vocale non supportata su questo browser.");
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = "it-IT";
+    rec.interimResults = true;
+    rec.continuous = false;
+
+    rec.onresult = (ev) => {
+      let transcript = "";
+      for (let i = 0; i < ev.results.length; i++) {
+        transcript += ev.results[i][0]?.transcript ?? "";
+      }
+      setInput(transcript);
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+
+    recognitionRef.current = rec;
+    setIsListening(true);
+    rec.start();
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  };
+
+  const hasQuery = input.trim().length > 0;
+  const initials = useMemo(() => {
+    return (user.name || user.email)
+      .split(" ")
+      .map((s) => s[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase();
+  }, [user]);
+
+  return (
+    <div className="relative min-h-screen bg-[#07080d] text-slate-100">
+      {/* Ambient Neural Glow + Dot Grid */}
+      <div className="pointer-events-none fixed inset-0 bg-neural-grid opacity-70" />
+      <div className="pointer-events-none fixed -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-gradient-to-tr from-indigo-600/20 via-cyan-500/15 to-violet-600/20 blur-[130px]" />
+
+      {/* Toast Notification */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            className="fixed top-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/30 bg-slate-900/90 px-4 py-2 text-sm font-medium text-emerald-200 shadow-2xl backdrop-blur-xl"
+          >
+            <Check className="h-4 w-4 text-emerald-400" />
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Top Navigation */}
+      <header className="relative z-10 mx-auto flex max-w-4xl items-center justify-between px-4 pt-5 pb-2 sm:px-6">
+        <div className="flex items-center gap-3">
+          <div className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 shadow-lg shadow-indigo-500/10">
+            <Sparkles className="h-5 w-5 text-cyan-300" />
+            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#07080d]" />
+          </div>
+          <div>
+            <h1 className="text-base font-semibold tracking-tight text-white sm:text-lg">
+              MEMO<span className="text-cyan-400">·</span>MT
+            </h1>
+            <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+              Personal Neural Archive
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 sm:flex">
+            <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+            <span>{totalCount} memorie</span>
+            <span className="text-slate-600">•</span>
+            <span>{locations.length} luoghi</span>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pr-2 pl-1.5 backdrop-blur-md">
+            {user.picture ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={user.picture}
+                alt={user.name}
+                className="h-6 w-6 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-500/30 text-[10px] font-bold text-indigo-200">
+                {initials}
+              </div>
+            )}
+            <span className="hidden max-w-[120px] truncate text-xs font-medium text-slate-200 sm:inline">
+              {user.name}
+            </span>
+            <button
+              onClick={handleLogout}
+              title="Esci"
+              className="rounded-full p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Container */}
+      <main className="relative z-10 mx-auto max-w-4xl px-4 pt-6 pb-24 sm:px-6 sm:pt-10">
+        {!dbConfigured && (
+          <div className="mb-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200 backdrop-blur-md">
+            <strong className="font-semibold">Database non ancora collegato:</strong>{" "}
+            imposta <code className="rounded bg-black/40 px-1.5 py-0.5">DATABASE_URL</code> nelle
+            variabili d&apos;ambiente per attivare il salvataggio e la ricerca.
+          </div>
+        )}
+
+        {/* Hero Omni-Bar */}
+        <section className="mb-6">
+          <div className="group relative rounded-3xl border border-white/15 bg-slate-900/75 p-2 shadow-[0_0_80px_-20px_rgba(99,102,241,0.45)] backdrop-blur-2xl transition-all focus-within:border-cyan-400/50 focus-within:shadow-[0_0_90px_-15px_rgba(34,211,238,0.4)]">
+            <div className="flex items-start gap-3 px-3 pt-2.5 pb-1">
+              <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-cyan-300">
+                {isSearching ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : hasQuery ? (
+                  <Search className="h-4 w-4" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+              </div>
+
+              <textarea
+                ref={inputRef}
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSave();
+                  }
+                }}
+                placeholder="Scrivi un appunto da salvare o una parola da cercare… (es. sedie pieghevoli)"
+                className="w-full resize-none bg-transparent text-base leading-relaxed text-white placeholder-slate-500 focus:outline-none sm:text-lg"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-3 pt-2.5 pb-1">
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <button
+                  type="button"
+                  onClick={toggleVoice}
+                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                    isListening
+                      ? "animate-pulse border-rose-500/50 bg-rose-500/20 text-rose-200"
+                      : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                  }`}
+                >
+                  {isListening ? (
+                    <>
+                      <MicOff className="h-3.5 w-3.5" />
+                      <span>Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5 text-cyan-300" />
+                      <span className="hidden sm:inline">Detta</span>
+                    </>
+                  )}
+                </button>
+
+                <span className="hidden items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-flex">
+                  Ctrl+K
+                </span>
+
+                {hasQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInput("");
+                      setSynthesis(null);
+                    }}
+                    className="flex items-center gap-1 rounded-full px-2 py-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-3 w-3" />
+                    Pulisci
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {hasQuery && memories.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleAskAI()}
+                    disabled={isSynthesizing}
+                    className="flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+                  >
+                    {isSynthesizing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
+                    )}
+                    <span>Dove &amp; Quando?</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleSave()}
+                  disabled={!hasQuery || isSaving || !dbConfigured}
+                  className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isSaving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  <span>Archivia</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <p className="mt-2 px-2 text-xs text-rose-400">{errorMsg}</p>
+          )}
+        </section>
+
+        {/* AI Synthesis Card ("Dove & Quando") */}
+        <AnimatePresence>
+          {synthesis && (
+            <motion.section
+              initial={{ opacity: 0, y: -10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              className="mb-6 overflow-hidden rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/10 via-cyan-500/5 to-indigo-500/10 p-4 shadow-xl backdrop-blur-xl sm:p-5"
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-emerald-300" />
+                  <span className="text-xs font-semibold tracking-wider text-emerald-300 uppercase">
+                    {synthesis.source === "ai"
+                      ? "Sintesi AI · Stato attuale"
+                      : "Ultimo movimento registrato"}
+                  </span>
+                </div>
+                {synthesis.last_event_date && (
+                  <span className="text-xs text-slate-400">
+                    {formatDateTime(synthesis.last_event_date).full}
+                  </span>
+                )}
+              </div>
+              <p className="text-sm leading-relaxed text-slate-100 sm:text-base">
+                {synthesis.current_status}
+              </p>
+              {synthesis.locations.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {synthesis.locations.map((loc) => (
+                    <button
+                      key={loc}
+                      type="button"
+                      onClick={() =>
+                        setSelectedLocation((prev) => (prev === loc ? "" : loc))
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs text-emerald-200 transition hover:bg-emerald-500/20"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      {loc}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </motion.section>
+          )}
+        </AnimatePresence>
+
+        {/* Location Filter Pills */}
+        {locations.length > 0 && (
+          <section className="mb-6 flex items-center gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedLocation("")}
+              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                selectedLocation === ""
+                  ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
+              }`}
+            >
+              Tutti ({totalCount})
+            </button>
+            {locations.map((loc) => (
+              <button
+                key={loc}
+                type="button"
+                onClick={() =>
+                  setSelectedLocation((prev) => (prev === loc ? "" : loc))
+                }
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  selectedLocation === loc
+                    ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                    : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
+                }`}
+              >
+                <MapPin className="h-3 w-3 text-cyan-400" />
+                {loc}
+              </button>
+            ))}
+          </section>
+        )}
+
+        {/* Timeline of Memories */}
+        <section className="relative">
+          {memories.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] p-8 text-center backdrop-blur-md">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-300">
+                <Sparkles className="h-6 w-6" />
+              </div>
+              <h2 className="text-base font-semibold text-white">
+                {hasQuery
+                  ? "Nessuna memoria trovata per questa ricerca"
+                  : "La tua memoria personale è pronta"}
+              </h2>
+              <p className="mx-auto mt-1 max-w-md text-sm text-slate-400">
+                {hasQuery
+                  ? "Premi Invio o clicca su Archivia per salvare questo testo come nuovo appunto."
+                  : "Scrivi qualsiasi frase in linguaggio naturale nella barra qui sopra. Ad esempio:"}
+              </p>
+              {!hasQuery && dbConfigured && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSave(
+                      "Prendo dalla cantina Au 3 sedie pieghevoli, destinate a spogliatoio portieri e magazzino detersivi"
+                    )
+                  }
+                  className="mt-4 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-2 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Prova con: &quot;Prendo dalla cantina Au 3 sedie pieghevoli...&quot;
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="relative space-y-4 pl-5 sm:pl-7">
+              {/* Vertical Timeline Rail */}
+              <div className="absolute top-3 bottom-3 left-1.5 w-px bg-gradient-to-b from-cyan-400/60 via-indigo-500/30 to-transparent sm:left-2.5" />
+
+              <AnimatePresence initial={false}>
+                {memories.map((memory) => {
+                  const dt = formatDateTime(memory.occurred_at);
+                  const badge =
+                    EVENT_LABELS[memory.extracted?.event_type || "note"] ??
+                    EVENT_LABELS.note;
+                  const isEditing = editingId === memory.id;
+
+                  return (
+                    <motion.article
+                      key={memory.id}
+                      layout
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.96 }}
+                      transition={{ duration: 0.2 }}
+                      className="group relative rounded-2xl border border-white/10 bg-slate-900/60 p-4 shadow-lg backdrop-blur-xl transition hover:border-white/20 hover:bg-slate-900/80 sm:p-5"
+                    >
+                      {/* Timeline Node */}
+                      <span className="absolute top-6 -left-[19px] h-2.5 w-2.5 rounded-full border-2 border-[#07080d] bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.8)] sm:-left-[23px]" />
+
+                      {/* Card Header */}
+                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.color}`}
+                          >
+                            {badge.label}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                            <CalendarClock className="h-3.5 w-3.5 text-slate-500" />
+                            <span className="text-slate-300">{dt.full}</span>
+                            <span className="text-slate-600">·</span>
+                            <span>{dt.relative}</span>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(memory.id);
+                              setEditingText(memory.raw_text);
+                            }}
+                            title="Modifica"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(memory.id)}
+                            title="Elimina"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Raw Text or Edit Box */}
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <textarea
+                            rows={2}
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            className="w-full rounded-xl border border-cyan-400/40 bg-black/40 p-2.5 text-sm text-white focus:outline-none"
+                          />
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              className="rounded-full px-3 py-1 text-xs text-slate-400 hover:text-white"
+                            >
+                              Annulla
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdate(memory.id)}
+                              className="rounded-full bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950"
+                            >
+                              Salva modifiche
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-[15px] leading-relaxed text-slate-100 sm:text-base">
+                          <HighlightText text={memory.raw_text} query={input} />
+                        </p>
+                      )}
+
+                      {/* Extracted Entity Chips */}
+                      {(memory.extracted?.items?.length > 0 ||
+                        memory.extracted?.from_location ||
+                        memory.extracted?.to_locations?.length > 0 ||
+                        memory.extracted?.tags?.length > 0) && (
+                        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3">
+                          {memory.extracted.items?.map((item, idx) => (
+                            <span
+                              key={`${item.name}-${idx}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-xs text-indigo-200"
+                            >
+                              <Package className="h-3 w-3 text-indigo-300" />
+                              {item.qty ? `${item.qty}× ` : ""}
+                              {item.name}
+                            </span>
+                          ))}
+
+                          {(memory.extracted.from_location ||
+                            memory.extracted.to_locations?.length > 0) && (
+                            <span className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2 py-0.5 text-xs text-cyan-200">
+                              <MapPin className="h-3 w-3 text-cyan-300" />
+                              {memory.extracted.from_location && (
+                                <span>Da: {memory.extracted.from_location}</span>
+                              )}
+                              {memory.extracted.from_location &&
+                                memory.extracted.to_locations?.length > 0 && (
+                                  <ArrowRight className="h-3 w-3 text-cyan-400" />
+                                )}
+                              {memory.extracted.to_locations?.length > 0 && (
+                                <span>
+                                  A: {memory.extracted.to_locations.join(", ")}
+                                </span>
+                              )}
+                            </span>
+                          )}
+
+                          {memory.extracted.tags?.map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-slate-400"
+                            >
+                              <Hash className="h-2.5 w-2.5" />
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </motion.article>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

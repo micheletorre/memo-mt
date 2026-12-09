@@ -1,0 +1,204 @@
+import "server-only";
+import { GoogleGenAI } from "@google/genai";
+import type { ExtractedMetadata, MemoryRecord, SearchSynthesis } from "./types";
+
+const MODEL_NAME = "gemini-4-hydrogen";
+
+function getAIClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) return null;
+  return new GoogleGenAI({ apiKey });
+}
+
+function heuristicExtract(rawText: string): ExtractedMetadata {
+  const lower = rawText.toLowerCase();
+  const isMove =
+    /\b(prendo|preso|sposto|spostato|spostate|spostati|porto|portato|portate|portati|destinat[oaie]|messo|mess[aei]|riportat[oaie]|da|verso|in)\b/.test(
+      lower
+    );
+
+  // Simple heuristic for "dalla X ... destinate a Y e Z"
+  let fromLocation: string | null = null;
+  const toLocations: string[] = [];
+
+  const fromMatch = rawText.match(/\b(?:da|dalla|dal|dallo|dall')\s+([A-Za-zÀ-ÿ0-9\s]{2,28}?)(?=\s+\d|\s*,|\s+per|\s+a\b|\s+in\b|\s+destinat|$)/i);
+  if (fromMatch?.[1]) {
+    fromLocation = fromMatch[1].trim();
+  }
+
+  const destMatch = rawText.match(/\b(?:destinat[oaie]\s+a|in|verso|a)\s+([A-Za-zÀ-ÿ0-9\s,]+)$/i);
+  if (destMatch?.[1]) {
+    const parts = destMatch[1]
+      .split(/\s*(?:,|\be\b)\s*/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 1 && s.length < 40);
+    toLocations.push(...parts);
+  }
+
+  return {
+    short_title: rawText.slice(0, 56).trim() + (rawText.length > 56 ? "…" : ""),
+    items: [],
+    from_location: fromLocation,
+    to_locations: toLocations,
+    tags: isMove ? ["spostamento"] : ["nota"],
+    event_type: isMove ? "move" : "note",
+  };
+}
+
+export async function extractMemoryMetadata(rawText: string): Promise<ExtractedMetadata> {
+  const ai = getAIClient();
+  if (!ai) {
+    return heuristicExtract(rawText);
+  }
+
+  try {
+    const response = await ai.interactions.create({
+      model: MODEL_NAME,
+      input: `Analizza questa nota personale in italiano ed estrai le entità strutturate.
+Nota: "${rawText}"
+
+Regole:
+- short_title: titolo breve (3-7 parole) che riassume l'evento.
+- items: elenco di oggetti/cose menzionate con eventuale quantità (es. { "name": "sedie pieghevoli", "qty": 3 }).
+- from_location: luogo di partenza/origine se presente, altrimenti null.
+- to_locations: array di luoghi di destinazione o posizione attuale se presenti.
+- tags: 1-4 tag brevi in italiano (es. "spostamento", "magazzino", "arredo", "nota").
+- event_type: "move" se è uno spostamento di oggetti, "inventory" se descrive dove si trova qualcosa, "reminder" se è un promemoria, altrimenti "note".`,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            short_title: { type: "string" },
+            items: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  qty: { type: "string" },
+                },
+                required: ["name"],
+              },
+            },
+            from_location: { type: "string", nullable: true },
+            to_locations: {
+              type: "array",
+              items: { type: "string" },
+            },
+            tags: {
+              type: "array",
+              items: { type: "string" },
+            },
+            event_type: {
+              type: "string",
+              enum: ["move", "note", "reminder", "inventory"],
+            },
+          },
+          required: ["short_title", "items", "to_locations", "tags", "event_type"],
+        },
+      },
+    });
+
+    const text = response.output_text;
+    if (!text) return heuristicExtract(rawText);
+    const parsed = JSON.parse(text) as Partial<ExtractedMetadata>;
+    return {
+      short_title: parsed.short_title || rawText.slice(0, 56),
+      items: Array.isArray(parsed.items) ? parsed.items : [],
+      from_location: parsed.from_location ?? null,
+      to_locations: Array.isArray(parsed.to_locations) ? parsed.to_locations : [],
+      tags: Array.isArray(parsed.tags) ? parsed.tags : ["nota"],
+      event_type: parsed.event_type || "note",
+    };
+  } catch (err) {
+    console.warn("Gemini extraction fallback:", err);
+    return heuristicExtract(rawText);
+  }
+}
+
+export async function synthesizeSearchAnswer(
+  query: string,
+  memories: MemoryRecord[]
+): Promise<SearchSynthesis | null> {
+  if (memories.length === 0) return null;
+
+  const latest = memories[0];
+  const fallbackLocations = [
+    ...(latest.extracted?.to_locations ?? []),
+    ...(latest.extracted?.from_location ? [latest.extracted.from_location] : []),
+  ];
+
+  const ai = getAIClient();
+  if (!ai) {
+    const formattedDate = new Intl.DateTimeFormat("it-IT", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Europe/Rome",
+    }).format(new Date(latest.occurred_at));
+
+    return {
+      current_status: `Ultimo appunto registrato (${formattedDate}): "${latest.raw_text}"`,
+      last_event_date: latest.occurred_at,
+      locations: Array.from(new Set(fallbackLocations)),
+      source: "heuristic",
+    };
+  }
+
+  try {
+    const timelineText = memories
+      .slice(0, 12)
+      .map((m) => {
+        const dt = new Intl.DateTimeFormat("it-IT", {
+          dateStyle: "short",
+          timeStyle: "short",
+          timeZone: "Europe/Rome",
+        }).format(new Date(m.occurred_at));
+        return `- [${dt}] ${m.raw_text}`;
+      })
+      .join("\n");
+
+    const response = await ai.interactions.create({
+      model: MODEL_NAME,
+      input: `L'utente cerca nel suo archivio personale: "${query}".
+Ecco le note pertinenti in ordine cronologico (dalla più recente alla più vecchia):
+${timelineText}
+
+Rispondi in italiano in modo sintetico, chiaro e pratico (massimo 2-3 frasi): indica DOVE si trova/trovano attualmente le cose cercate (se deducibile) e QUANDO è accaduto l'evento più recente (e eventuali movimenti precedenti rilevanti).`,
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: {
+          type: "object",
+          properties: {
+            current_status: { type: "string" },
+            locations: {
+              type: "array",
+              items: { type: "string" },
+            },
+          },
+          required: ["current_status", "locations"],
+        },
+      },
+    });
+
+    const text = response.output_text;
+    if (!text) throw new Error("Empty AI synthesis");
+    const parsed = JSON.parse(text) as { current_status: string; locations: string[] };
+    return {
+      current_status: parsed.current_status,
+      last_event_date: latest.occurred_at,
+      locations: Array.isArray(parsed.locations) ? parsed.locations : fallbackLocations,
+      source: "ai",
+    };
+  } catch (err) {
+    console.warn("Gemini synthesis fallback:", err);
+    return {
+      current_status: `Ultimo appunto: "${latest.raw_text}"`,
+      last_event_date: latest.occurred_at,
+      locations: Array.from(new Set(fallbackLocations)),
+      source: "heuristic",
+    };
+  }
+}
