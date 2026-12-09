@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowRight,
+  Bell,
+  BellOff,
+  BellRing,
   CalendarClock,
   Check,
   Edit3,
@@ -90,6 +93,18 @@ function formatDateTime(iso: string): { full: string; relative: string } {
   return { full, relative };
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 function HighlightText({ text, query }: { text: string; query: string }) {
   const clean = query.trim();
   if (!clean) return <>{text}</>;
@@ -148,6 +163,10 @@ export default function MemoryConsole({
   const [showAllArchive, setShowAllArchive] = useState(false);
   const [justArchived, setJustArchived] = useState<MemoryRecord | null>(null);
   const [spotlight, setSpotlight] = useState<{ x: number; y: number } | null>(null);
+  const [isReminderMode, setIsReminderMode] = useState(false);
+  const [pushStatus, setPushStatus] = useState<
+    "unsupported" | "idle" | "subscribed" | "denied" | "loading"
+  >("idle");
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -169,6 +188,94 @@ export default function MemoryConsole({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // Check Web Push subscription status on mount
+  useEffect(() => {
+    let active = true;
+    async function initPush() {
+      if (
+        typeof window === "undefined" ||
+        !("serviceWorker" in navigator) ||
+        !("PushManager" in window) ||
+        !("Notification" in window)
+      ) {
+        if (active) setPushStatus("unsupported");
+        return;
+      }
+      if (Notification.permission === "denied") {
+        if (active) setPushStatus("denied");
+        return;
+      }
+      try {
+        const reg = await navigator.serviceWorker.register("/sw.js");
+        const sub = await reg.pushManager.getSubscription();
+        if (active) setPushStatus(sub ? "subscribed" : "idle");
+      } catch {
+        if (active) setPushStatus("idle");
+      }
+    }
+    void initPush();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleTogglePush = async () => {
+    if (pushStatus === "unsupported" || pushStatus === "loading") return;
+    if (pushStatus === "denied") {
+      setErrorMsg("Notifiche bloccate dal browser: abilitale dalle impostazioni del sito.");
+      return;
+    }
+
+    if (pushStatus === "subscribed") {
+      setPushStatus("loading");
+      try {
+        const res = await fetch("/api/push/test", { method: "POST" });
+        if (res.ok) showToast("Notifica di prova inviata!");
+      } finally {
+        setPushStatus("subscribed");
+      }
+      return;
+    }
+
+    setPushStatus("loading");
+    setErrorMsg(null);
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        setPushStatus(perm === "denied" ? "denied" : "idle");
+        return;
+      }
+      const vapidRes = await fetch("/api/push/vapid");
+      const vapidData = (await vapidRes.json()) as { publicKey?: string; error?: string };
+      if (!vapidRes.ok || !vapidData.publicKey) {
+        throw new Error(vapidData.error || "Chiave VAPID non configurata.");
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidData.publicKey),
+      });
+
+      const saveRes = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sub.toJSON()),
+      });
+      if (!saveRes.ok) {
+        throw new Error("Impossibile registrare il dispositivo.");
+      }
+
+      setPushStatus("subscribed");
+      showToast("Notifiche Push attivate su questo dispositivo!");
+      await fetch("/api/push/test", { method: "POST" });
+    } catch (err) {
+      setPushStatus("idle");
+      setErrorMsg(err instanceof Error ? err.message : "Errore attivazione notifiche");
+    }
+  };
 
   const fetchMemories = useCallback(
     async (q: string, loc: string, withSynthesis = false) => {
@@ -225,11 +332,19 @@ export default function MemoryConsole({
     setIsSaving(true);
     setErrorMsg(null);
     try {
-      const payload: { raw_text: string; occurred_at?: string } = { raw_text: raw };
+      const payload: {
+        raw_text: string;
+        occurred_at?: string;
+        remind_at?: string | null;
+      } = { raw_text: raw };
       if (!textOverride && customDate) {
         const parsed = new Date(customDate);
         if (!Number.isNaN(parsed.getTime())) {
-          payload.occurred_at = parsed.toISOString();
+          if (isReminderMode) {
+            payload.remind_at = parsed.toISOString();
+          } else {
+            payload.occurred_at = parsed.toISOString();
+          }
         }
       }
       const res = await fetch("/api/memories", {
@@ -244,6 +359,7 @@ export default function MemoryConsole({
       const created = data.memory as MemoryRecord;
       setInput("");
       setCustomDate("");
+      setIsReminderMode(false);
       setShowDatePicker(false);
       setShowAllArchive(false);
       setSynthesis(null);
@@ -425,6 +541,45 @@ export default function MemoryConsole({
             <span>{locations.length} luoghi</span>
           </div>
 
+          {pushStatus !== "unsupported" && (
+            <button
+              type="button"
+              onClick={() => void handleTogglePush()}
+              disabled={pushStatus === "loading"}
+              title={
+                pushStatus === "subscribed"
+                  ? "Notifiche attive (clicca per inviare un test)"
+                  : pushStatus === "denied"
+                  ? "Notifiche bloccate dal browser"
+                  : "Attiva notifiche Push"
+              }
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition ${
+                pushStatus === "subscribed"
+                  ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                  : pushStatus === "denied"
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                  : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              {pushStatus === "loading" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : pushStatus === "subscribed" ? (
+                <BellRing className="h-3.5 w-3.5 text-emerald-300" />
+              ) : pushStatus === "denied" ? (
+                <BellOff className="h-3.5 w-3.5 text-rose-300" />
+              ) : (
+                <Bell className="h-3.5 w-3.5 text-cyan-300" />
+              )}
+              <span className="hidden md:inline">
+                {pushStatus === "subscribed"
+                  ? "Notifiche ON"
+                  : pushStatus === "denied"
+                  ? "Bloccate"
+                  : "Attiva notifiche"}
+              </span>
+            </button>
+          )}
+
           <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pr-2 pl-1.5 backdrop-blur-md">
             {user.picture ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -531,7 +686,7 @@ export default function MemoryConsole({
                 </button>
 
                 {showDatePicker && (
-                  <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5">
                     <input
                       type="datetime-local"
                       value={customDate}
@@ -539,14 +694,32 @@ export default function MemoryConsole({
                       className="bg-transparent text-[11px] text-slate-200 focus:outline-none [color-scheme:dark]"
                     />
                     {customDate && (
-                      <button
-                        type="button"
-                        onClick={() => setCustomDate("")}
-                        title="Ripristina adesso"
-                        className="text-slate-400 hover:text-white"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsReminderMode((v) => !v)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                            isReminderMode
+                              ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/40"
+                              : "bg-white/10 text-slate-300 hover:bg-white/15"
+                          }`}
+                          title="Invia una notifica Push a quest'ora"
+                        >
+                          <Bell className="h-2.5 w-2.5" />
+                          {isReminderMode ? "Notifica ON" : "Notificami"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomDate("");
+                            setIsReminderMode(false);
+                          }}
+                          title="Ripristina adesso"
+                          className="text-slate-400 hover:text-white"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </>
                     )}
                   </div>
                 )}
@@ -630,6 +803,12 @@ export default function MemoryConsole({
               </div>
               <p className="text-sm text-slate-100">{justArchived.raw_text}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
+                {justArchived.remind_at && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">
+                    <BellRing className="h-3 w-3" />
+                    Promemoria: {formatDateTime(justArchived.remind_at).full}
+                  </span>
+                )}
                 {justArchived.extracted?.items?.map((item, i) => (
                   <span
                     key={i}
@@ -892,11 +1071,25 @@ export default function MemoryConsole({
                       )}
 
                       {/* Extracted Entity Chips */}
-                      {(memory.extracted?.items?.length > 0 ||
+                      {(memory.remind_at ||
+                        memory.extracted?.items?.length > 0 ||
                         memory.extracted?.from_location ||
                         memory.extracted?.to_locations?.length > 0 ||
                         memory.extracted?.tags?.length > 0) && (
                         <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3">
+                          {memory.remind_at && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs ${
+                                memory.reminded_at
+                                  ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
+                                  : "border-amber-400/30 bg-amber-500/10 text-amber-200"
+                              }`}
+                            >
+                              <BellRing className="h-3 w-3" />
+                              {formatDateTime(memory.remind_at).full}
+                              {memory.reminded_at ? " ✓" : ""}
+                            </span>
+                          )}
                           {memory.extracted.items?.map((item, idx) => (
                             <span
                               key={`${item.name}-${idx}`}

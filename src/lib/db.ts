@@ -43,15 +43,31 @@ export async function ensureSchema(): Promise<void> {
           search_text TEXT NOT NULL,
           extracted JSONB NOT NULL DEFAULT '{}'::jsonb,
           occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          remind_at TIMESTAMPTZ,
+          reminded_at TIMESTAMPTZ,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE memories ADD COLUMN IF NOT EXISTS remind_at TIMESTAMPTZ;
+        ALTER TABLE memories ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;
         CREATE INDEX IF NOT EXISTS idx_memories_occurred_at
           ON memories (occurred_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_memories_due_reminders
+          ON memories (remind_at)
+          WHERE remind_at IS NOT NULL AND reminded_at IS NULL;
         CREATE INDEX IF NOT EXISTS idx_memories_fts_it
           ON memories USING GIN (to_tsvector('italian', search_text));
         CREATE INDEX IF NOT EXISTS idx_memories_trgm
           ON memories USING GIN (search_text gin_trgm_ops);
+
+        CREATE TABLE IF NOT EXISTS push_subscriptions (
+          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+          endpoint TEXT UNIQUE NOT NULL,
+          p256dh TEXT NOT NULL,
+          auth TEXT NOT NULL,
+          user_agent TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
       `);
     })().catch((err) => {
       globalThis.__memoSchemaReady = undefined;
@@ -83,6 +99,8 @@ function mapRow(row: {
   raw_text: string;
   extracted: ExtractedMetadata;
   occurred_at: Date | string;
+  remind_at?: Date | string | null;
+  reminded_at?: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 }): MemoryRecord {
@@ -91,6 +109,8 @@ function mapRow(row: {
     raw_text: row.raw_text,
     extracted: row.extracted,
     occurred_at: new Date(row.occurred_at).toISOString(),
+    remind_at: row.remind_at ? new Date(row.remind_at).toISOString() : null,
+    reminded_at: row.reminded_at ? new Date(row.reminded_at).toISOString() : null,
     created_at: new Date(row.created_at).toISOString(),
     updated_at: new Date(row.updated_at).toISOString(),
   };
@@ -99,20 +119,24 @@ function mapRow(row: {
 export async function createMemory(
   rawText: string,
   extracted: ExtractedMetadata,
-  occurredAt?: string
+  occurredAt?: string,
+  remindAt?: string | null
 ): Promise<MemoryRecord> {
   await ensureSchema();
   const pool = getPool();
   const searchText = buildSearchText(rawText, extracted);
   const occurred = occurredAt ? new Date(occurredAt) : new Date();
+  const remindVal = remindAt ? new Date(remindAt) : null;
+  const remindIso =
+    remindVal && !Number.isNaN(remindVal.getTime()) ? remindVal.toISOString() : null;
 
   const res = await pool.query(
     `
-    INSERT INTO memories (raw_text, search_text, extracted, occurred_at)
-    VALUES ($1, $2, $3::jsonb, $4)
-    RETURNING id, raw_text, extracted, occurred_at, created_at, updated_at
+    INSERT INTO memories (raw_text, search_text, extracted, occurred_at, remind_at)
+    VALUES ($1, $2, $3::jsonb, $4, $5)
+    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
     `,
-    [rawText.trim(), searchText, JSON.stringify(extracted), occurred.toISOString()]
+    [rawText.trim(), searchText, JSON.stringify(extracted), occurred.toISOString(), remindIso]
   );
 
   return mapRow(res.rows[0]);
@@ -172,7 +196,7 @@ export async function searchMemories(options: {
   const [rowsRes, countRes, locsRes] = await Promise.all([
     pool.query(
       `
-      SELECT id, raw_text, extracted, occurred_at, created_at, updated_at
+      SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
       FROM memories
       ${whereClause}
       ${orderClause}
@@ -216,7 +240,7 @@ export async function updateMemory(
         extracted = $4::jsonb,
         updated_at = NOW()
     WHERE id = $1
-    RETURNING id, raw_text, extracted, occurred_at, created_at, updated_at
+    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
     `,
     [id, rawText.trim(), searchText, JSON.stringify(extracted)]
   );
@@ -229,4 +253,70 @@ export async function deleteMemory(id: string): Promise<boolean> {
   const pool = getPool();
   const res = await pool.query(`DELETE FROM memories WHERE id = $1`, [id]);
   return (res.rowCount ?? 0) > 0;
+}
+
+export interface PushSubscriptionRow {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export async function savePushSubscription(
+  sub: PushSubscriptionRow,
+  userAgent?: string
+): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  await pool.query(
+    `
+    INSERT INTO push_subscriptions (endpoint, p256dh, auth, user_agent)
+    VALUES ($1, $2, $3, $4)
+    ON CONFLICT (endpoint) DO UPDATE
+      SET p256dh = EXCLUDED.p256dh,
+          auth = EXCLUDED.auth,
+          user_agent = EXCLUDED.user_agent
+    `,
+    [sub.endpoint, sub.p256dh, sub.auth, userAgent ?? null]
+  );
+}
+
+export async function deletePushSubscription(endpoint: string): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  await pool.query(`DELETE FROM push_subscriptions WHERE endpoint = $1`, [endpoint]);
+}
+
+export async function getAllPushSubscriptions(): Promise<PushSubscriptionRow[]> {
+  await ensureSchema();
+  const pool = getPool();
+  const res = await pool.query(
+    `SELECT endpoint, p256dh, auth FROM push_subscriptions`
+  );
+  return res.rows;
+}
+
+export async function getDueReminders(): Promise<MemoryRecord[]> {
+  await ensureSchema();
+  const pool = getPool();
+  const res = await pool.query(
+    `
+    SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
+    FROM memories
+    WHERE remind_at IS NOT NULL
+      AND reminded_at IS NULL
+      AND remind_at <= NOW()
+    ORDER BY remind_at ASC
+    LIMIT 25
+    `
+  );
+  return res.rows.map(mapRow);
+}
+
+export async function markReminderSent(id: string): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  await pool.query(
+    `UPDATE memories SET reminded_at = NOW() WHERE id = $1`,
+    [id]
+  );
 }

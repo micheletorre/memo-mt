@@ -74,6 +74,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json()) as {
       raw_text?: string;
       occurred_at?: string;
+      remind_at?: string | null;
     };
 
     const rawText = (body.raw_text ?? "").trim();
@@ -85,7 +86,13 @@ export async function POST(request: NextRequest) {
     }
 
     const extracted = await extractMemoryMetadata(rawText);
-    const created = await createMemory(rawText, extracted, body.occurred_at);
+    const effectiveRemindAt = body.remind_at ?? extracted.remind_at ?? null;
+    const created = await createMemory(
+      rawText,
+      extracted,
+      body.occurred_at,
+      effectiveRemindAt
+    );
 
     return NextResponse.json({ memory: created }, { status: 201 });
   } catch (err) {

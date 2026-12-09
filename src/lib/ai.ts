@@ -52,9 +52,20 @@ export async function extractMemoryMetadata(rawText: string): Promise<ExtractedM
   }
 
   try {
+    const nowRome = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Rome",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }).format(new Date());
+
     const response = await ai.interactions.create({
       model: MODEL_NAME,
       input: `Analizza questa nota personale in italiano ed estrai le entità strutturate.
+Data/ora attuale (fuso Europe/Rome): ${nowRome}
 Nota: "${rawText}"
 
 Regole:
@@ -63,7 +74,8 @@ Regole:
 - from_location: luogo di partenza/origine se presente, altrimenti null.
 - to_locations: array di luoghi di destinazione o posizione attuale se presenti.
 - tags: 1-4 tag brevi in italiano (es. "spostamento", "magazzino", "arredo", "nota").
-- event_type: "move" se è uno spostamento di oggetti, "inventory" se descrive dove si trova qualcosa, "reminder" se è un promemoria, altrimenti "note".`,
+- event_type: "move" se è uno spostamento di oggetti, "inventory" se descrive dove si trova qualcosa, "reminder" se è un promemoria o richiede di ricordare qualcosa in futuro, altrimenti "note".
+- remind_at: se la nota chiede di ricordare qualcosa in una data/ora futura (es. "domani alle 15", "tra 2 ore", "venerdì alle 9:30"), calcola il timestamp ISO 8601 con fuso orario (es. "2026-12-10T15:00:00+01:00"), altrimenti null.`,
       response_format: {
         type: "text",
         mime_type: "application/json",
@@ -95,6 +107,7 @@ Regole:
               type: "string",
               enum: ["move", "note", "reminder", "inventory"],
             },
+            remind_at: { type: "string", nullable: true },
           },
           required: ["short_title", "items", "to_locations", "tags", "event_type"],
         },
@@ -111,6 +124,7 @@ Regole:
       to_locations: Array.isArray(parsed.to_locations) ? parsed.to_locations : [],
       tags: Array.isArray(parsed.tags) ? parsed.tags : ["nota"],
       event_type: parsed.event_type || "note",
+      remind_at: parsed.remind_at ?? null,
     };
   } catch (err) {
     console.warn("Gemini extraction fallback:", err);
