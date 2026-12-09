@@ -52,22 +52,29 @@ interface SpeechRecognitionLike {
   stop: () => void;
 }
 
-const EVENT_LABELS: Record<string, { label: string; color: string }> = {
+const EVENT_LABELS: Record<
+  string,
+  { label: string; darkColor: string; lightColor: string }
+> = {
   move: {
     label: "Spostamento",
-    color: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+    darkColor: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+    lightColor: "bg-sky-50 text-sky-800 border-sky-300",
   },
   inventory: {
     label: "Posizione",
-    color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+    darkColor: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+    lightColor: "bg-emerald-50 text-emerald-800 border-emerald-300",
   },
   reminder: {
     label: "Promemoria",
-    color: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    darkColor: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+    lightColor: "bg-amber-50 text-amber-800 border-amber-300",
   },
   note: {
     label: "Appunto",
-    color: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+    darkColor: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+    lightColor: "bg-indigo-50 text-indigo-800 border-indigo-300",
   },
 };
 
@@ -107,7 +114,15 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-function HighlightText({ text, query }: { text: string; query: string }) {
+function HighlightText({
+  text,
+  query,
+  isLight = false,
+}: {
+  text: string;
+  query: string;
+  isLight?: boolean;
+}) {
   const clean = query.trim();
   if (!clean) return <>{text}</>;
   const words = clean
@@ -124,7 +139,11 @@ function HighlightText({ text, query }: { text: string; query: string }) {
         regex.test(part) ? (
           <mark
             key={idx}
-            className="rounded bg-cyan-400/20 px-1 py-0.5 text-cyan-200 ring-1 ring-cyan-400/30"
+            className={`rounded px-1 py-0.5 ring-1 ${
+              isLight
+                ? "bg-sky-200/80 text-sky-950 ring-sky-400/50"
+                : "bg-cyan-400/20 text-cyan-200 ring-cyan-400/30"
+            }`}
           >
             {part}
           </mark>
@@ -1255,7 +1274,9 @@ export default function MemoryConsole({
                       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.color}`}
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                              isLight ? badge.lightColor : badge.darkColor
+                            }`}
                           >
                             {badge.label}
                           </span>
@@ -1331,7 +1352,7 @@ export default function MemoryConsole({
                             isLight ? "text-slate-800" : "text-slate-100"
                           }`}
                         >
-                          <HighlightText text={memory.raw_text} query={input} />
+                          <HighlightText text={memory.raw_text} query={input} isLight={isLight} />
                         </p>
                       )}
 
@@ -1341,16 +1362,24 @@ export default function MemoryConsole({
                         memory.extracted?.from_location ||
                         memory.extracted?.to_locations?.length > 0 ||
                         memory.extracted?.tags?.length > 0) && (
-                        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3">
+                        <div
+                          className={`mt-3.5 flex flex-wrap items-center gap-1.5 border-t pt-3 ${
+                            isLight ? "border-slate-200/80" : "border-white/[0.06]"
+                          }`}
+                        >
                           {memory.remind_at && (
                             <span
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs ${
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
                                 memory.reminded_at
-                                  ? "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
+                                  ? isLight
+                                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                    : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
+                                  : isLight
+                                  ? "border-amber-300 bg-amber-50 text-amber-800"
                                   : "border-amber-400/30 bg-amber-500/10 text-amber-200"
                               }`}
                             >
-                              <BellRing className="h-3 w-3" />
+                              <BellRing className="h-3.5 w-3.5" />
                               {formatDateTime(memory.remind_at).full}
                               {memory.reminded_at ? " ✓" : ""}
                             </span>
@@ -1358,9 +1387,13 @@ export default function MemoryConsole({
                           {memory.extracted.items?.map((item, idx) => (
                             <span
                               key={`${item.name}-${idx}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/25 bg-indigo-500/10 px-2 py-0.5 text-xs text-indigo-200"
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                                isLight
+                                  ? "border-indigo-300 bg-indigo-50 text-indigo-800"
+                                  : "border-indigo-400/25 bg-indigo-500/10 text-indigo-200"
+                              }`}
                             >
-                              <Package className="h-3 w-3 text-indigo-300" />
+                              <Package className={`h-3.5 w-3.5 ${isLight ? "text-indigo-600" : "text-indigo-300"}`} />
                               {item.qty ? `${item.qty}× ` : ""}
                               {item.name}
                             </span>
@@ -1368,14 +1401,20 @@ export default function MemoryConsole({
 
                           {(memory.extracted.from_location ||
                             memory.extracted.to_locations?.length > 0) && (
-                            <span className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2 py-0.5 text-xs text-cyan-200">
-                              <MapPin className="h-3 w-3 text-cyan-300" />
+                            <span
+                              className={`inline-flex flex-wrap items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                                isLight
+                                  ? "border-sky-300 bg-sky-50 text-sky-800"
+                                  : "border-cyan-400/25 bg-cyan-500/10 text-cyan-200"
+                              }`}
+                            >
+                              <MapPin className={`h-3.5 w-3.5 ${isLight ? "text-sky-600" : "text-cyan-300"}`} />
                               {memory.extracted.from_location && (
                                 <span>Da: {memory.extracted.from_location}</span>
                               )}
                               {memory.extracted.from_location &&
                                 memory.extracted.to_locations?.length > 0 && (
-                                  <ArrowRight className="h-3 w-3 text-cyan-400" />
+                                  <ArrowRight className={`h-3.5 w-3.5 ${isLight ? "text-sky-600" : "text-cyan-400"}`} />
                                 )}
                               {memory.extracted.to_locations?.length > 0 && (
                                 <span>
@@ -1388,9 +1427,13 @@ export default function MemoryConsole({
                           {memory.extracted.tags?.map((tag) => (
                             <span
                               key={tag}
-                              className="inline-flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[11px] text-slate-400"
+                              className={`inline-flex items-center gap-0.5 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                                isLight
+                                  ? "border-slate-200 bg-slate-100 text-slate-700"
+                                  : "border-white/10 bg-white/[0.04] text-slate-300"
+                              }`}
                             >
-                              <Hash className="h-2.5 w-2.5" />
+                              <Hash className="h-3 w-3 opacity-70" />
                               {tag}
                             </span>
                           ))}
