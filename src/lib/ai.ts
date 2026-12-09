@@ -10,10 +10,65 @@ function getAIClient(): GoogleGenAI | null {
   return new GoogleGenAI({ apiKey });
 }
 
+function getRomeOffsetMinutes(date: Date): number {
+  const romeStr = date.toLocaleString("en-US", { timeZone: "Europe/Rome" });
+  const utcStr = date.toLocaleString("en-US", { timeZone: "UTC" });
+  return Math.round((new Date(romeStr).getTime() - new Date(utcStr).getTime()) / 60_000);
+}
+
+function parseItalianReminder(rawText: string): string | null {
+  const lower = rawText.toLowerCase();
+  const hasReminderIntent = /\b(ricordami|promemoria|avvisami|ricorda|notificami)\b/.test(lower);
+
+  // 1. "tra/fra X minuti/ore"
+  const relMatch = lower.match(/\b(?:tra|fra)\s+(\d+|un|una)\s+(minut[oi]|or[ae])\b/);
+  if (relMatch) {
+    const qty = relMatch[1] === "un" || relMatch[1] === "una" ? 1 : Number(relMatch[1]);
+    if (Number.isFinite(qty) && qty > 0) {
+      const ms = relMatch[2].startsWith("or") ? qty * 3_600_000 : qty * 60_000;
+      return new Date(Date.now() + ms).toISOString();
+    }
+  }
+
+  // 2. "(oggi|domani) alle HH[:.,]MM" or "alle HH[:.,]MM" (when reminder intent is present)
+  const timeMatch = lower.match(/\b(?:(oggi|domani)\s+)?alle\s+(\d{1,2})(?:[:.,](\d{2}))?\b/);
+  if (timeMatch && (hasReminderIntent || timeMatch[1])) {
+    const dayWord = timeMatch[1];
+    const hour = Number(timeMatch[2]);
+    const minute = timeMatch[3] ? Number(timeMatch[3]) : 0;
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      const now = new Date();
+      const offsetMin = getRomeOffsetMinutes(now);
+      const romeNow = new Date(now.getTime() + offsetMin * 60_000);
+
+      const targetUtcMs = Date.UTC(
+        romeNow.getUTCFullYear(),
+        romeNow.getUTCMonth(),
+        romeNow.getUTCDate() + (dayWord === "domani" ? 1 : 0),
+        hour,
+        minute,
+        0,
+        0
+      );
+      let finalDate = new Date(targetUtcMs - offsetMin * 60_000);
+      // If "alle HH:MM" without "oggi" is already past today, schedule for tomorrow
+      if (!dayWord && finalDate.getTime() <= now.getTime()) {
+        finalDate = new Date(finalDate.getTime() + 86_400_000);
+      }
+      return finalDate.toISOString();
+    }
+  }
+
+  return null;
+}
+
 function heuristicExtract(rawText: string): ExtractedMetadata {
   const lower = rawText.toLowerCase();
+  const remindAt = parseItalianReminder(rawText);
+  const isReminder = Boolean(remindAt) || /\b(ricordami|promemoria|avvisami|notificami)\b/.test(lower);
   const isMove =
-    /\b(prendo|preso|sposto|spostato|spostate|spostati|porto|portato|portate|portati|destinat[oaie]|messo|mess[aei]|riportat[oaie]|da|verso|in)\b/.test(
+    !isReminder &&
+    /\b(prendo|preso|sposto|spostato|spostate|spostati|porto|portato|portate|portati|destinat[oaie]|messo|mess[aei]|riportat[oaie])\b/.test(
       lower
     );
 
@@ -21,18 +76,20 @@ function heuristicExtract(rawText: string): ExtractedMetadata {
   let fromLocation: string | null = null;
   const toLocations: string[] = [];
 
-  const fromMatch = rawText.match(/\b(?:da|dalla|dal|dallo|dall')\s+([A-Za-zÀ-ÿ0-9\s]{2,28}?)(?=\s+\d|\s*,|\s+per|\s+a\b|\s+in\b|\s+destinat|$)/i);
-  if (fromMatch?.[1]) {
-    fromLocation = fromMatch[1].trim();
-  }
+  if (isMove) {
+    const fromMatch = rawText.match(/\b(?:da|dalla|dal|dallo|dall')\s+([A-Za-zÀ-ÿ0-9\s]{2,28}?)(?=\s+\d|\s*,|\s+per|\s+a\b|\s+in\b|\s+destinat|$)/i);
+    if (fromMatch?.[1]) {
+      fromLocation = fromMatch[1].trim();
+    }
 
-  const destMatch = rawText.match(/\b(?:destinat[oaie]\s+a|in|verso|a)\s+([A-Za-zÀ-ÿ0-9\s,]+)$/i);
-  if (destMatch?.[1]) {
-    const parts = destMatch[1]
-      .split(/\s*(?:,|\be\b)\s*/i)
-      .map((s) => s.trim())
-      .filter((s) => s.length > 1 && s.length < 40);
-    toLocations.push(...parts);
+    const destMatch = rawText.match(/\b(?:destinat[oaie]\s+a|in|verso|a)\s+([A-Za-zÀ-ÿ0-9\s,]+)$/i);
+    if (destMatch?.[1]) {
+      const parts = destMatch[1]
+        .split(/\s*(?:,|\be\b)\s*/i)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 1 && s.length < 40);
+      toLocations.push(...parts);
+    }
   }
 
   return {
@@ -40,8 +97,9 @@ function heuristicExtract(rawText: string): ExtractedMetadata {
     items: [],
     from_location: fromLocation,
     to_locations: toLocations,
-    tags: isMove ? ["spostamento"] : ["nota"],
-    event_type: isMove ? "move" : "note",
+    tags: isReminder ? ["promemoria"] : isMove ? ["spostamento"] : ["nota"],
+    event_type: isReminder ? "reminder" : isMove ? "move" : "note",
+    remind_at: remindAt,
   };
 }
 
