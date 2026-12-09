@@ -8,14 +8,17 @@ export type TalkingFaceState = "idle" | "listening" | "thinking" | "speaking";
 interface TalkingFaceIconProps {
   state?: TalkingFaceState;
   className?: string;
+  isLight?: boolean;
 }
 
 export default function TalkingFaceIcon({
   state = "idle",
   className = "h-6 w-6",
+  isLight = false,
 }: TalkingFaceIconProps) {
   const isActive = state !== "idle";
-  const waveColor = state === "listening" ? "#fb7185" : "#38bdf8";
+  const waveColor =
+    state === "listening" ? "#f43f5e" : isLight ? "#0284c7" : "#38bdf8";
 
   return (
     <svg
@@ -27,9 +30,9 @@ export default function TalkingFaceIcon({
     >
       <defs>
         <linearGradient id="faceStroke" x1="10" y1="10" x2="42" y2="54" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#F8FAFC" />
-          <stop offset="0.6" stopColor="#A5B4FC" />
-          <stop offset="1" stopColor="#38BDF8" />
+          <stop stopColor={isLight ? "#0f172a" : "#F8FAFC"} />
+          <stop offset="0.6" stopColor={isLight ? "#4f46e5" : "#A5B4FC"} />
+          <stop offset="1" stopColor={isLight ? "#0284c7" : "#38BDF8"} />
         </linearGradient>
       </defs>
 
@@ -49,7 +52,7 @@ export default function TalkingFaceIcon({
       />
 
       {/* Minimal Eye */}
-      <circle cx="32.5" cy="23.5" r="2" fill="#E0F2FE" />
+      <circle cx="32.5" cy="23.5" r="2" fill={isLight ? "#0284c7" : "#E0F2FE"} />
 
       {/* Sound Wave 1 (inner) */}
       <motion.path

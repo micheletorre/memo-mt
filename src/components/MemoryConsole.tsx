@@ -17,10 +17,12 @@ import {
   MapPin,
   Mic,
   MicOff,
+  Moon,
   Package,
   Plus,
   Search,
   Sparkles,
+  Sun,
   Trash2,
   X,
 } from "lucide-react";
@@ -167,6 +169,7 @@ export default function MemoryConsole({
   const [pushStatus, setPushStatus] = useState<
     "unsupported" | "idle" | "subscribed" | "denied" | "loading"
   >("idle");
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -188,6 +191,29 @@ export default function MemoryConsole({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // Load saved theme preference
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      const saved = window.localStorage.getItem("memo-theme");
+      if (saved === "light" || saved === "dark") {
+        setTheme(saved);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      window.localStorage.setItem("memo-theme", next);
+      return next;
+    });
+  };
 
   // Check Web Push subscription status on mount
   useEffect(() => {
@@ -457,6 +483,7 @@ export default function MemoryConsole({
     router.refresh();
   };
 
+  const isLight = theme === "light";
   const hasQuery = input.trim().length > 0;
   const isFiltering = hasQuery || selectedLocation.length > 0;
   const showResults = isFiltering || showAllArchive;
@@ -479,12 +506,26 @@ export default function MemoryConsole({
   return (
     <div
       onMouseMove={(e) => setSpotlight({ x: e.clientX, y: e.clientY })}
-      className="relative min-h-screen bg-[#07080d] text-slate-100"
+      className={`relative min-h-screen transition-colors duration-300 ${
+        isLight
+          ? "bg-[#f4f7fb] text-slate-900"
+          : "bg-[#07080d] text-slate-100"
+      }`}
     >
       {/* Ambient Neural Glow + Dot Grid + Interactive Cursor Spotlight */}
-      <div className="pointer-events-none fixed inset-0 bg-neural-grid opacity-70" />
-      <div className="pointer-events-none fixed -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-gradient-to-tr from-indigo-600/20 via-cyan-500/15 to-violet-600/20 blur-[130px]" />
-      {spotlight && (
+      <div
+        className={`pointer-events-none fixed inset-0 bg-neural-grid ${
+          isLight ? "opacity-40" : "opacity-70"
+        }`}
+      />
+      <div
+        className={`pointer-events-none fixed -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full blur-[130px] ${
+          isLight
+            ? "bg-gradient-to-tr from-indigo-300/35 via-sky-200/30 to-violet-300/30"
+            : "bg-gradient-to-tr from-indigo-600/20 via-cyan-500/15 to-violet-600/20"
+        }`}
+      />
+      {spotlight && !isLight && (
         <div
           className="pointer-events-none fixed inset-0 transition-opacity duration-300"
           style={{
@@ -511,10 +552,18 @@ export default function MemoryConsole({
       {/* Top Navigation */}
       <header className="relative z-10 mx-auto flex max-w-4xl items-center justify-between px-4 pt-5 pb-2 sm:px-6">
         <div className="flex items-center gap-3">
-          <div className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-400/30 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 shadow-lg shadow-cyan-500/10">
-            <TalkingFaceIcon state={faceState} className="h-7 w-7" />
+          <div
+            className={`relative flex h-12 w-12 items-center justify-center rounded-xl border shadow-lg ${
+              isLight
+                ? "border-indigo-200 bg-white/80 shadow-indigo-500/10"
+                : "border-indigo-400/30 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 shadow-cyan-500/10"
+            }`}
+          >
+            <TalkingFaceIcon state={faceState} isLight={isLight} className="h-7 w-7" />
             <span
-              className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#07080d] ${
+              className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ${
+                isLight ? "ring-[#f4f7fb]" : "ring-[#07080d]"
+              } ${
                 faceState === "listening"
                   ? "animate-ping bg-rose-400"
                   : faceState === "thinking"
@@ -524,22 +573,49 @@ export default function MemoryConsole({
             />
           </div>
           <div>
-            <h1 className="text-base font-semibold tracking-tight text-white sm:text-lg">
-              MEMO<span className="text-cyan-400">·</span>MT
+            <h1
+              className={`text-lg font-semibold tracking-tight sm:text-xl ${
+                isLight ? "text-slate-900" : "text-white"
+              }`}
+            >
+              MEMO<span className={isLight ? "text-sky-600" : "text-cyan-400"}>·</span>MT
             </h1>
-            <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
+            <p
+              className={`text-xs font-medium tracking-wider uppercase ${
+                isLight ? "text-slate-500" : "text-slate-400"
+              }`}
+            >
               Personal Neural Archive
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-300 sm:flex">
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <div
+            className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs sm:flex ${
+              isLight
+                ? "border-slate-200 bg-white/80 text-slate-600 shadow-sm"
+                : "border-white/10 bg-white/[0.04] text-slate-300"
+            }`}
+          >
             <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
             <span>{totalCount} memorie</span>
-            <span className="text-slate-600">•</span>
+            <span className="opacity-40">•</span>
             <span>{locations.length} luoghi</span>
           </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            title={isLight ? "Passa a tema scuro" : "Passa a tema chiaro"}
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+              isLight
+                ? "border-slate-200 bg-white/80 text-slate-700 hover:bg-white shadow-sm"
+                : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+            }`}
+          >
+            {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4 text-amber-300" />}
+          </button>
 
           {pushStatus !== "unsupported" && (
             <button
@@ -553,22 +629,26 @@ export default function MemoryConsole({
                   ? "Notifiche bloccate dal browser"
                   : "Attiva notifiche Push"
               }
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                 pushStatus === "subscribed"
-                  ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                  ? isLight
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                    : "border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
                   : pushStatus === "denied"
-                  ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                  ? "border-rose-500/30 bg-rose-500/10 text-rose-400"
+                  : isLight
+                  ? "border-slate-200 bg-white/80 text-slate-700 hover:bg-white shadow-sm"
                   : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
               }`}
             >
               {pushStatus === "loading" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" />
               ) : pushStatus === "subscribed" ? (
-                <BellRing className="h-3.5 w-3.5 text-emerald-300" />
+                <BellRing className={`h-4 w-4 ${isLight ? "text-emerald-600" : "text-emerald-300"}`} />
               ) : pushStatus === "denied" ? (
-                <BellOff className="h-3.5 w-3.5 text-rose-300" />
+                <BellOff className="h-4 w-4 text-rose-400" />
               ) : (
-                <Bell className="h-3.5 w-3.5 text-cyan-300" />
+                <Bell className={`h-4 w-4 ${isLight ? "text-sky-600" : "text-cyan-300"}`} />
               )}
               <span className="hidden md:inline">
                 {pushStatus === "subscribed"
@@ -580,28 +660,42 @@ export default function MemoryConsole({
             </button>
           )}
 
-          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-1 pr-2 pl-1.5 backdrop-blur-md">
+          <div
+            className={`flex items-center gap-2 rounded-full border py-1 pr-2 pl-1.5 backdrop-blur-md ${
+              isLight
+                ? "border-slate-200 bg-white/80 shadow-sm"
+                : "border-white/10 bg-white/[0.04]"
+            }`}
+          >
             {user.picture ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={user.picture}
                 alt={user.name}
-                className="h-6 w-6 rounded-full object-cover"
+                className="h-7 w-7 rounded-full object-cover"
               />
             ) : (
-              <div className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-500/30 text-[10px] font-bold text-indigo-200">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-500/30 text-xs font-bold text-indigo-200">
                 {initials}
               </div>
             )}
-            <span className="hidden max-w-[120px] truncate text-xs font-medium text-slate-200 sm:inline">
+            <span
+              className={`hidden max-w-[120px] truncate text-xs font-medium sm:inline ${
+                isLight ? "text-slate-700" : "text-slate-200"
+              }`}
+            >
               {user.name}
             </span>
             <button
               onClick={handleLogout}
               title="Esci"
-              className="rounded-full p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+              className={`rounded-full p-1 transition ${
+                isLight
+                  ? "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                  : "text-slate-400 hover:bg-white/10 hover:text-white"
+              }`}
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -619,21 +713,33 @@ export default function MemoryConsole({
 
         {/* Hero Omni-Bar */}
         <section className="mb-6">
-          <div className="group relative rounded-3xl border border-white/15 bg-slate-900/75 p-2 shadow-[0_0_80px_-20px_rgba(99,102,241,0.45)] backdrop-blur-2xl transition-all focus-within:border-cyan-400/50 focus-within:shadow-[0_0_90px_-15px_rgba(34,211,238,0.4)]">
-            <div className="flex items-start gap-3 px-3 pt-2.5 pb-1">
-              <div className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-cyan-300">
+          <div
+            className={`group relative rounded-3xl border p-2.5 backdrop-blur-2xl transition-all sm:p-3 ${
+              isLight
+                ? "border-slate-200/90 bg-white/90 shadow-[0_20px_70px_-20px_rgba(79,70,229,0.22)] focus-within:border-sky-500/60"
+                : "border-white/15 bg-slate-900/75 shadow-[0_0_80px_-20px_rgba(99,102,241,0.45)] focus-within:border-cyan-400/50 focus-within:shadow-[0_0_90px_-15px_rgba(34,211,238,0.4)]"
+            }`}
+          >
+            <div className="flex items-start gap-3 px-2.5 pt-2 pb-1 sm:px-3">
+              <div
+                className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                  isLight
+                    ? "bg-sky-50 text-sky-600"
+                    : "bg-white/[0.06] text-cyan-300"
+                }`}
+              >
                 {isSearching ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-5 w-5 animate-spin" />
                 ) : hasQuery ? (
-                  <Search className="h-4 w-4" />
+                  <Search className="h-5 w-5" />
                 ) : (
-                  <Plus className="h-4 w-4" />
+                  <Plus className="h-5 w-5" />
                 )}
               </div>
 
               <textarea
                 ref={inputRef}
-                rows={2}
+                rows={4}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -643,30 +749,40 @@ export default function MemoryConsole({
                   }
                 }}
                 placeholder="Scrivi un appunto da salvare o una parola da cercare… (es. sedie pieghevoli)"
-                className="w-full resize-none bg-transparent text-base leading-relaxed text-white placeholder-slate-500 focus:outline-none sm:text-lg"
+                className={`min-h-[112px] w-full resize-none bg-transparent text-[17px] leading-relaxed focus:outline-none sm:min-h-[120px] sm:text-lg ${
+                  isLight
+                    ? "text-slate-900 placeholder-slate-400"
+                    : "text-white placeholder-slate-500"
+                }`}
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-3 pt-2.5 pb-1">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
+            <div
+              className={`flex flex-wrap items-center justify-between gap-2.5 border-t px-2.5 pt-3 pb-1 sm:px-3 ${
+                isLight ? "border-slate-200/80" : "border-white/[0.07]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 text-sm">
                 <button
                   type="button"
                   onClick={toggleVoice}
-                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition sm:text-sm ${
                     isListening
-                      ? "animate-pulse border-rose-500/50 bg-rose-500/20 text-rose-200"
+                      ? "animate-pulse border-rose-500/50 bg-rose-500/20 text-rose-500"
+                      : isLight
+                      ? "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                       : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
                   }`}
                 >
                   {isListening ? (
                     <>
-                      <MicOff className="h-3.5 w-3.5" />
+                      <MicOff className="h-4 w-4" />
                       <span>Stop</span>
                     </>
                   ) : (
                     <>
-                      <Mic className="h-3.5 w-3.5 text-cyan-300" />
-                      <span className="hidden sm:inline">Detta</span>
+                      <Mic className={`h-4 w-4 ${isLight ? "text-sky-600" : "text-cyan-300"}`} />
+                      <span>Detta</span>
                     </>
                   )}
                 </button>
@@ -674,38 +790,54 @@ export default function MemoryConsole({
                 <button
                   type="button"
                   onClick={() => setShowDatePicker((v) => !v)}
-                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition sm:text-sm ${
                     customDate
-                      ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                      ? isLight
+                        ? "border-sky-400 bg-sky-50 text-sky-700"
+                        : "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                      : isLight
+                      ? "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                       : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
                   }`}
                   title="Imposta data/ora evento"
                 >
-                  <CalendarClock className="h-3.5 w-3.5 text-indigo-300" />
+                  <CalendarClock className={`h-4 w-4 ${isLight ? "text-indigo-600" : "text-indigo-300"}`} />
                   <span>{customDate ? "Data scelta" : "Adesso"}</span>
                 </button>
 
                 {showDatePicker && (
-                  <div className="flex flex-wrap items-center gap-1.5 rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5">
+                  <div
+                    className={`flex flex-wrap items-center gap-1.5 rounded-full border px-3 py-1 ${
+                      isLight
+                        ? "border-slate-300 bg-slate-100"
+                        : "border-white/15 bg-black/50"
+                    }`}
+                  >
                     <input
                       type="datetime-local"
                       value={customDate}
                       onChange={(e) => setCustomDate(e.target.value)}
-                      className="bg-transparent text-[11px] text-slate-200 focus:outline-none [color-scheme:dark]"
+                      className={`bg-transparent text-xs focus:outline-none ${
+                        isLight
+                          ? "text-slate-800 [color-scheme:light]"
+                          : "text-slate-200 [color-scheme:dark]"
+                      }`}
                     />
                     {customDate && (
                       <>
                         <button
                           type="button"
                           onClick={() => setIsReminderMode((v) => !v)}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
                             isReminderMode
-                              ? "bg-amber-500/25 text-amber-200 ring-1 ring-amber-400/40"
+                              ? "bg-amber-500/25 text-amber-600 ring-1 ring-amber-400/50"
+                              : isLight
+                              ? "bg-white text-slate-700 hover:bg-slate-200"
                               : "bg-white/10 text-slate-300 hover:bg-white/15"
                           }`}
                           title="Invia una notifica Push a quest'ora"
                         >
-                          <Bell className="h-2.5 w-2.5" />
+                          <Bell className="h-3 w-3" />
                           {isReminderMode ? "Notifica ON" : "Notificami"}
                         </button>
                         <button
@@ -715,16 +847,22 @@ export default function MemoryConsole({
                             setIsReminderMode(false);
                           }}
                           title="Ripristina adesso"
-                          className="text-slate-400 hover:text-white"
+                          className={isLight ? "text-slate-500 hover:text-slate-900" : "text-slate-400 hover:text-white"}
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3.5 w-3.5" />
                         </button>
                       </>
                     )}
                   </div>
                 )}
 
-                <span className="hidden items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-flex">
+                <span
+                  className={`hidden items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] sm:inline-flex ${
+                    isLight
+                      ? "border-slate-200 bg-slate-100 text-slate-500"
+                      : "border-white/10 bg-white/[0.03] text-slate-400"
+                  }`}
+                >
                   Ctrl+K
                 </span>
 
@@ -735,9 +873,13 @@ export default function MemoryConsole({
                       setInput("");
                       setSynthesis(null);
                     }}
-                    className="flex items-center gap-1 rounded-full px-2 py-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                    className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-xs ${
+                      isLight
+                        ? "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        : "text-slate-400 hover:bg-white/10 hover:text-white"
+                    }`}
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                     Pulisci
                   </button>
                 )}
@@ -749,12 +891,16 @@ export default function MemoryConsole({
                     type="button"
                     onClick={() => void handleAskAI()}
                     disabled={isSynthesizing}
-                    className="flex items-center gap-1.5 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-3.5 py-1.5 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/25 disabled:opacity-50"
+                    className={`flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-medium transition disabled:opacity-50 sm:text-sm ${
+                      isLight
+                        ? "border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                        : "border-indigo-400/30 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
+                    }`}
                   >
                     {isSynthesizing ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
+                      <Sparkles className={`h-4 w-4 ${isLight ? "text-indigo-600" : "text-indigo-300"}`} />
                     )}
                     <span>Dove &amp; Quando?</span>
                   </button>
@@ -764,12 +910,12 @@ export default function MemoryConsole({
                   type="button"
                   onClick={() => void handleSave()}
                   disabled={!hasQuery || isSaving || !dbConfigured}
-                  className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 px-4 py-1.5 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 px-5 py-2 text-xs font-semibold text-white shadow-lg shadow-cyan-500/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
                 >
                   {isSaving ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-4 w-4" />
                   )}
                   <span>Archivia</span>
                 </button>
@@ -843,24 +989,32 @@ export default function MemoryConsole({
               initial={{ opacity: 0, y: -10, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              className="mb-6 overflow-hidden rounded-2xl border border-emerald-400/30 bg-gradient-to-br from-emerald-500/10 via-cyan-500/5 to-indigo-500/10 p-4 shadow-xl backdrop-blur-xl sm:p-5"
+              className={`mb-6 overflow-hidden rounded-2xl border p-4 shadow-xl backdrop-blur-xl sm:p-5 ${
+                isLight
+                  ? "border-emerald-300 bg-emerald-50/90"
+                  : "border-emerald-400/30 bg-gradient-to-br from-emerald-500/10 via-cyan-500/5 to-indigo-500/10"
+              }`}
             >
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-emerald-300" />
-                  <span className="text-xs font-semibold tracking-wider text-emerald-300 uppercase">
+                  <Sparkles className={`h-4 w-4 ${isLight ? "text-emerald-600" : "text-emerald-300"}`} />
+                  <span
+                    className={`text-xs font-semibold tracking-wider uppercase sm:text-sm ${
+                      isLight ? "text-emerald-700" : "text-emerald-300"
+                    }`}
+                  >
                     {synthesis.source === "ai"
                       ? "Sintesi AI · Stato attuale"
                       : "Ultimo movimento registrato"}
                   </span>
                 </div>
                 {synthesis.last_event_date && (
-                  <span className="text-xs text-slate-400">
+                  <span className={`text-xs sm:text-sm ${isLight ? "text-slate-500" : "text-slate-400"}`}>
                     {formatDateTime(synthesis.last_event_date).full}
                   </span>
                 )}
               </div>
-              <p className="text-sm leading-relaxed text-slate-100 sm:text-base">
+              <p className={`text-base leading-relaxed sm:text-[17px] ${isLight ? "text-slate-800" : "text-slate-100"}`}>
                 {synthesis.current_status}
               </p>
               {synthesis.locations.length > 0 && (
@@ -896,9 +1050,13 @@ export default function MemoryConsole({
                   setShowAllArchive((v) => !v);
                 }
               }}
-              className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
+              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
                 showAllArchive && !selectedLocation
-                  ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                  ? isLight
+                    ? "border-sky-400 bg-sky-50 text-sky-700"
+                    : "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                  : isLight
+                  ? "border-slate-200 bg-white/80 text-slate-600 hover:bg-white"
                   : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
               }`}
             >
@@ -915,13 +1073,17 @@ export default function MemoryConsole({
                 onClick={() =>
                   setSelectedLocation((prev) => (prev === loc ? "" : loc))
                 }
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
                   selectedLocation === loc
-                    ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                    ? isLight
+                      ? "border-sky-400 bg-sky-50 text-sky-700"
+                      : "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                    : isLight
+                    ? "border-slate-200 bg-white/80 text-slate-600 hover:bg-white"
                     : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
                 }`}
               >
-                <MapPin className="h-3 w-3 text-cyan-400" />
+                <MapPin className={`h-3.5 w-3.5 ${isLight ? "text-sky-600" : "text-cyan-400"}`} />
                 {loc}
               </button>
             ))}
@@ -931,14 +1093,34 @@ export default function MemoryConsole({
         {/* Timeline of Memories */}
         <section className="relative">
           {!showResults ? (
-            <div className="rounded-3xl border border-white/10 bg-white/[0.02] px-6 py-10 text-center backdrop-blur-md">
-              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-500/10 text-cyan-300">
+            <div
+              className={`rounded-3xl border px-6 py-10 text-center backdrop-blur-md ${
+                isLight
+                  ? "border-slate-200 bg-white/75 shadow-sm"
+                  : "border-white/10 bg-white/[0.02]"
+              }`}
+            >
+              <div
+                className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border ${
+                  isLight
+                    ? "border-sky-200 bg-sky-50 text-sky-600"
+                    : "border-cyan-400/20 bg-cyan-500/10 text-cyan-300"
+                }`}
+              >
                 <Search className="h-5 w-5" />
               </div>
-              <h2 className="text-sm font-semibold text-slate-200 sm:text-base">
+              <h2
+                className={`text-base font-semibold sm:text-lg ${
+                  isLight ? "text-slate-800" : "text-slate-200"
+                }`}
+              >
                 Archivio protetto in standby
               </h2>
-              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400 sm:text-sm">
+              <p
+                className={`mx-auto mt-2 max-w-md text-sm leading-relaxed sm:text-base ${
+                  isLight ? "text-slate-500" : "text-slate-400"
+                }`}
+              >
                 Le note archiviate restano nascoste finché non cerchi una parola o selezioni un luogo.
                 Scrivi nella barra qui sopra per salvare o interrogare la memoria.
               </p>
@@ -994,23 +1176,31 @@ export default function MemoryConsole({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.96 }}
                       transition={{ duration: 0.2 }}
-                      className="group relative rounded-2xl border border-white/10 bg-slate-900/60 p-4 shadow-lg backdrop-blur-xl transition hover:border-white/20 hover:bg-slate-900/80 sm:p-5"
+                      className={`group relative rounded-2xl border p-4 shadow-lg backdrop-blur-xl transition sm:p-5 ${
+                        isLight
+                          ? "border-slate-200 bg-white/90 hover:border-slate-300"
+                          : "border-white/10 bg-slate-900/60 hover:border-white/20 hover:bg-slate-900/80"
+                      }`}
                     >
                       {/* Timeline Node */}
-                      <span className="absolute top-6 -left-[19px] h-2.5 w-2.5 rounded-full border-2 border-[#07080d] bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.8)] sm:-left-[23px]" />
+                      <span
+                        className={`absolute top-6 -left-[19px] h-2.5 w-2.5 rounded-full border-2 bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.8)] sm:-left-[23px] ${
+                          isLight ? "border-[#f4f7fb]" : "border-[#07080d]"
+                        }`}
+                      />
 
                       {/* Card Header */}
                       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.color}`}
+                            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.color}`}
                           >
                             {badge.label}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-xs text-slate-400">
-                            <CalendarClock className="h-3.5 w-3.5 text-slate-500" />
-                            <span className="text-slate-300">{dt.full}</span>
-                            <span className="text-slate-600">·</span>
+                          <span className={`inline-flex items-center gap-1 text-xs sm:text-sm ${isLight ? "text-slate-500" : "text-slate-400"}`}>
+                            <CalendarClock className="h-3.5 w-3.5 opacity-70" />
+                            <span className={isLight ? "text-slate-700" : "text-slate-300"}>{dt.full}</span>
+                            <span className="opacity-40">·</span>
                             <span>{dt.relative}</span>
                           </span>
                         </div>
@@ -1065,7 +1255,11 @@ export default function MemoryConsole({
                           </div>
                         </div>
                       ) : (
-                        <p className="text-[15px] leading-relaxed text-slate-100 sm:text-base">
+                        <p
+                          className={`text-base leading-relaxed sm:text-[17px] ${
+                            isLight ? "text-slate-800" : "text-slate-100"
+                          }`}
+                        >
                           <HighlightText text={memory.raw_text} query={input} />
                         </p>
                       )}
