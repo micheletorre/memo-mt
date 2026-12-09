@@ -622,7 +622,7 @@ export default function MemoryConsole({
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-cyan-300 uppercase">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Ingestione Neurale completata
+                  Memorizzato in archivio
                 </span>
                 <span className="text-slate-400">
                   {formatDateTime(justArchived.occurred_at).full}
