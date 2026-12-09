@@ -748,7 +748,7 @@ export default function MemoryConsole({
                     void handleSave();
                   }
                 }}
-                placeholder="Scrivi un appunto da salvare o una parola da cercare… (es. sedie pieghevoli)"
+                placeholder="Scrivi un appunto da salvare o una parola da cercare…"
                 className={`min-h-[112px] w-full resize-none bg-transparent text-[17px] leading-relaxed focus:outline-none sm:min-h-[120px] sm:text-lg ${
                   isLight
                     ? "text-slate-900 placeholder-slate-400"
@@ -1138,22 +1138,8 @@ export default function MemoryConsole({
               <p className="mx-auto mt-1 max-w-md text-sm text-slate-400">
                 {hasQuery
                   ? "Premi Invio o clicca su Archivia per salvare questo testo come nuovo appunto."
-                  : "Scrivi qualsiasi frase in linguaggio naturale nella barra qui sopra. Ad esempio:"}
+                  : "Scrivi qualsiasi frase, nota o promemoria nella barra qui sopra."}
               </p>
-              {!hasQuery && dbConfigured && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleSave(
-                      "Prendo dalla cantina Au 3 sedie pieghevoli, destinate a spogliatoio portieri e magazzino detersivi"
-                    )
-                  }
-                  className="mt-4 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-4 py-2 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Prova con: &quot;Prendo dalla cantina Au 3 sedie pieghevoli...&quot;
-                </button>
-              )}
             </div>
           ) : (
             <div className="relative space-y-4 pl-5 sm:pl-7">
