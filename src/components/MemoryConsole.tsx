@@ -142,6 +142,8 @@ export default function MemoryConsole({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [customDate, setCustomDate] = useState("");
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -219,16 +221,25 @@ export default function MemoryConsole({
     setIsSaving(true);
     setErrorMsg(null);
     try {
+      const payload: { raw_text: string; occurred_at?: string } = { raw_text: raw };
+      if (!textOverride && customDate) {
+        const parsed = new Date(customDate);
+        if (!Number.isNaN(parsed.getTime())) {
+          payload.occurred_at = parsed.toISOString();
+        }
+      }
       const res = await fetch("/api/memories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ raw_text: raw }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Impossibile salvare la nota");
       }
       setInput("");
+      setCustomDate("");
+      setShowDatePicker(false);
       setSynthesis(null);
       setSelectedLocation("");
       showToast("Salvato nella tua memoria");
@@ -468,6 +479,41 @@ export default function MemoryConsole({
                     </>
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDatePicker((v) => !v)}
+                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition ${
+                    customDate
+                      ? "border-cyan-400/50 bg-cyan-500/15 text-cyan-200"
+                      : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                  }`}
+                  title="Imposta data/ora evento"
+                >
+                  <CalendarClock className="h-3.5 w-3.5 text-indigo-300" />
+                  <span>{customDate ? "Data scelta" : "Adesso"}</span>
+                </button>
+
+                {showDatePicker && (
+                  <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5">
+                    <input
+                      type="datetime-local"
+                      value={customDate}
+                      onChange={(e) => setCustomDate(e.target.value)}
+                      className="bg-transparent text-[11px] text-slate-200 focus:outline-none [color-scheme:dark]"
+                    />
+                    {customDate && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomDate("")}
+                        title="Ripristina adesso"
+                        className="text-slate-400 hover:text-white"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 <span className="hidden items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[10px] text-slate-400 sm:inline-flex">
                   Ctrl+K
