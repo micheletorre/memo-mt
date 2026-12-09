@@ -739,7 +739,7 @@ export default function MemoryConsole({
 
               <textarea
                 ref={inputRef}
-                rows={4}
+                rows={showResults || editingId ? 1 : 4}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -749,7 +749,11 @@ export default function MemoryConsole({
                   }
                 }}
                 placeholder="Scrivi un appunto da salvare o una parola da cercare…"
-                className={`min-h-[112px] w-full resize-none bg-transparent text-[17px] leading-relaxed focus:outline-none sm:min-h-[120px] sm:text-lg ${
+                className={`w-full resize-none bg-transparent text-[17px] leading-relaxed transition-all focus:outline-none sm:text-lg ${
+                  showResults || editingId
+                    ? "min-h-[38px]"
+                    : "min-h-[112px] sm:min-h-[120px]"
+                } ${
                   isLight
                     ? "text-slate-900 placeholder-slate-400"
                     : "text-white placeholder-slate-500"
@@ -1216,25 +1220,34 @@ export default function MemoryConsole({
 
                       {/* Raw Text or Edit Box */}
                       {isEditing ? (
-                        <div className="space-y-2">
+                        <div className="space-y-3">
                           <textarea
-                            rows={2}
+                            rows={5}
                             value={editingText}
                             onChange={(e) => setEditingText(e.target.value)}
-                            className="w-full rounded-xl border border-cyan-400/40 bg-black/40 p-2.5 text-sm text-white focus:outline-none"
+                            autoFocus
+                            className={`min-h-[135px] w-full rounded-xl border p-3 text-base leading-relaxed focus:outline-none sm:min-h-[150px] sm:text-[17px] ${
+                              isLight
+                                ? "border-sky-400/60 bg-slate-50 text-slate-900"
+                                : "border-cyan-400/40 bg-black/40 text-white"
+                            }`}
                           />
                           <div className="flex justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => setEditingId(null)}
-                              className="rounded-full px-3 py-1 text-xs text-slate-400 hover:text-white"
+                              className={`rounded-full px-3.5 py-1.5 text-xs font-medium sm:text-sm ${
+                                isLight
+                                  ? "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                                  : "text-slate-400 hover:text-white"
+                              }`}
                             >
                               Annulla
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleUpdate(memory.id)}
-                              className="rounded-full bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950"
+                              className="rounded-full bg-cyan-500 px-4 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 sm:text-sm"
                             >
                               Salva modifiche
                             </button>
