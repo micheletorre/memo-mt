@@ -160,6 +160,7 @@ export default function MemoryConsole({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [isCleaningVoice, setIsCleaningVoice] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [customDate, setCustomDate] = useState("");
   const [showAllArchive, setShowAllArchive] = useState(false);
@@ -173,6 +174,7 @@ export default function MemoryConsole({
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceTranscriptRef = useRef<string>("");
   const router = useRouter();
 
   const showToast = useCallback((msg: string) => {
@@ -461,16 +463,36 @@ export default function MemoryConsole({
     rec.lang = "it-IT";
     rec.interimResults = true;
     rec.continuous = false;
+    voiceTranscriptRef.current = "";
 
     rec.onresult = (ev) => {
       let transcript = "";
       for (let i = 0; i < ev.results.length; i++) {
         transcript += ev.results[i][0]?.transcript ?? "";
       }
+      voiceTranscriptRef.current = transcript;
       setInput(transcript);
     };
     rec.onerror = () => setIsListening(false);
-    rec.onend = () => setIsListening(false);
+    rec.onend = () => {
+      setIsListening(false);
+      const raw = voiceTranscriptRef.current.trim();
+      if (!raw) return;
+      setIsCleaningVoice(true);
+      fetch("/api/voice/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: raw }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { text?: string } | null) => {
+          if (data?.text) {
+            setInput(data.text);
+          }
+        })
+        .catch(() => {})
+        .finally(() => setIsCleaningVoice(false));
+    };
 
     recognitionRef.current = rec;
     setIsListening(true);
@@ -489,7 +511,7 @@ export default function MemoryConsole({
   const showResults = isFiltering || showAllArchive;
   const faceState: TalkingFaceState = isListening
     ? "listening"
-    : isSaving || isSearching || isSynthesizing
+    : isSaving || isSearching || isSynthesizing || isCleaningVoice
     ? "thinking"
     : justArchived || synthesis
     ? "speaking"
@@ -746,6 +768,10 @@ export default function MemoryConsole({
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     void handleSave();
+                  } else if (e.key === "Escape" && hasQuery) {
+                    e.preventDefault();
+                    setInput("");
+                    setSynthesis(null);
                   }
                 }}
                 placeholder="Scrivi un appunto da salvare o una parola da cercare…"
@@ -759,6 +785,26 @@ export default function MemoryConsole({
                     : "text-white placeholder-slate-500"
                 }`}
               />
+
+              {hasQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInput("");
+                    setSynthesis(null);
+                    inputRef.current?.focus();
+                  }}
+                  title="Cancella testo (Esc)"
+                  aria-label="Cancella testo"
+                  className={`mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                    isLight
+                      ? "bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900"
+                      : "bg-white/10 text-slate-300 hover:bg-white/20 hover:text-white"
+                  }`}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
 
             <div
@@ -782,6 +828,11 @@ export default function MemoryConsole({
                     <>
                       <MicOff className="h-4 w-4" />
                       <span>Stop</span>
+                    </>
+                  ) : isCleaningVoice ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-cyan-400" />
+                      <span>Correggo…</span>
                     </>
                   ) : (
                     <>

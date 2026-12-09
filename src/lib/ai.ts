@@ -216,3 +216,30 @@ Rispondi in italiano in modo sintetico, chiaro e pratico (massimo 2-3 frasi): in
     };
   }
 }
+
+export async function cleanVoiceTranscript(rawTranscript: string): Promise<string> {
+  const trimmed = rawTranscript.trim();
+  if (!trimmed) return trimmed;
+
+  const ai = getAIClient();
+  if (!ai) return trimmed;
+
+  try {
+    const response = await ai.interactions.create({
+      model: MODEL_NAME,
+      input: `Sei un correttore di trascrizioni vocali in italiano.
+Testo dettato: "${trimmed}"
+
+Compito:
+- Correggi errori tipici del riconoscimento vocale (es. parole attaccate o spezzate male come "semifissa" -> "se mi fissa", omofoni sbagliati, accenti mancanti, punteggiatura di base e maiuscole).
+- Mantieni fedelmente il significato, i numeri, le date e i nomi propri o luoghi (anche sigle come "cantina Au").
+- Restituisci SOLO il testo corretto, senza virgolette e senza spiegazioni.`,
+    });
+
+    const cleaned = response.output_text?.trim();
+    return cleaned && cleaned.length > 0 ? cleaned : trimmed;
+  } catch (err) {
+    console.warn("Gemini voice cleanup fallback:", err);
+    return trimmed;
+  }
+}
