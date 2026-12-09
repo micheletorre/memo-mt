@@ -164,6 +164,7 @@ export default function MemoryConsole({
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [customDate, setCustomDate] = useState("");
   const [showAllArchive, setShowAllArchive] = useState(false);
+  const [showLocations, setShowLocations] = useState(false);
   const [justArchived, setJustArchived] = useState<MemoryRecord | null>(null);
   const [spotlight, setSpotlight] = useState<{ x: number; y: number } | null>(null);
   const [isReminderMode, setIsReminderMode] = useState(false);
@@ -1093,9 +1094,9 @@ export default function MemoryConsole({
           )}
         </AnimatePresence>
 
-        {/* Location Filter Pills */}
+        {/* Location Filter Pills (discreet) */}
         {(locations.length > 0 || totalCount > 0) && (
-          <section className="mb-6 flex items-center gap-2 overflow-x-auto pb-1">
+          <section className="mb-5 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -1105,14 +1106,14 @@ export default function MemoryConsole({
                   setShowAllArchive((v) => !v);
                 }
               }}
-              className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
                 showAllArchive && !selectedLocation
                   ? isLight
-                    ? "border-sky-400 bg-sky-50 text-sky-700"
-                    : "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                    ? "bg-slate-200/80 text-slate-800"
+                    : "bg-white/10 text-slate-200"
                   : isLight
-                  ? "border-slate-200 bg-white/80 text-slate-600 hover:bg-white"
-                  : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
+                  ? "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800"
+                  : "text-slate-500 hover:bg-white/[0.06] hover:text-slate-300"
               }`}
             >
               {selectedLocation
@@ -1121,27 +1122,47 @@ export default function MemoryConsole({
                 ? `Nascondi archivio (${totalCount})`
                 : `Sfoglia archivio (${totalCount})`}
             </button>
-            {locations.map((loc) => (
+
+            {locations.length > 0 && !showResults && (
               <button
-                key={loc}
                 type="button"
-                onClick={() =>
-                  setSelectedLocation((prev) => (prev === loc ? "" : loc))
-                }
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
-                  selectedLocation === loc
+                onClick={() => setShowLocations((v) => !v)}
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
+                  showLocations
                     ? isLight
-                      ? "border-sky-400 bg-sky-50 text-sky-700"
-                      : "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                      ? "bg-slate-200/80 text-slate-800"
+                      : "bg-white/10 text-slate-200"
                     : isLight
-                    ? "border-slate-200 bg-white/80 text-slate-600 hover:bg-white"
-                    : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
+                    ? "text-slate-500 hover:bg-slate-200/60 hover:text-slate-800"
+                    : "text-slate-500 hover:bg-white/[0.06] hover:text-slate-300"
                 }`}
               >
-                <MapPin className={`h-3.5 w-3.5 ${isLight ? "text-sky-600" : "text-cyan-400"}`} />
-                {loc}
+                {showLocations ? "Nascondi luoghi" : `Luoghi (${locations.length})`}
               </button>
-            ))}
+            )}
+
+            {(showResults || showLocations) &&
+              locations.map((loc) => (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() =>
+                    setSelectedLocation((prev) => (prev === loc ? "" : loc))
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
+                    selectedLocation === loc
+                      ? isLight
+                        ? "bg-sky-100 text-sky-800"
+                        : "bg-cyan-500/20 text-cyan-200"
+                      : isLight
+                      ? "bg-slate-200/50 text-slate-600 hover:bg-slate-200/90 hover:text-slate-900"
+                      : "bg-white/[0.04] text-slate-400 hover:bg-white/[0.09] hover:text-slate-200"
+                  }`}
+                >
+                  <MapPin className="h-2.5 w-2.5 opacity-60" />
+                  {loc}
+                </button>
+              ))}
           </section>
         )}
 
