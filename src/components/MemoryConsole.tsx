@@ -191,6 +191,7 @@ export default function MemoryConsole({
     "unsupported" | "idle" | "subscribed" | "denied" | "loading"
   >("idle");
   const [theme, setTheme] = useState<"dark" | "light">("light");
+  const [isLaunching, setIsLaunching] = useState(true);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -201,6 +202,13 @@ export default function MemoryConsole({
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3200);
   }, []);
+
+  // Auto-finish launch motion sequence
+  useEffect(() => {
+    if (!isLaunching) return;
+    const t = setTimeout(() => setIsLaunching(false), 1550);
+    return () => clearTimeout(t);
+  }, [isLaunching]);
 
   // Keyboard shortcut Ctrl+K / Cmd+K
   useEffect(() => {
@@ -584,12 +592,92 @@ export default function MemoryConsole({
         )}
       </AnimatePresence>
 
+      {/* Motion Graphics Launch Splash */}
+      <AnimatePresence>
+        {isLaunching && (
+          <motion.div
+            key="launch-splash"
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35, ease: "easeInOut" }}
+            onClick={() => setIsLaunching(false)}
+            className={`fixed inset-0 z-50 flex flex-col items-center justify-center ${
+              isLight ? "bg-[#F4F1EA]" : "bg-[#14161B]"
+            }`}
+          >
+            {/* Expanding ripple rings */}
+            <motion.div
+              initial={{ scale: 0.5, opacity: 0.7 }}
+              animate={{ scale: 2.3, opacity: 0 }}
+              transition={{ duration: 1.15, ease: "easeOut" }}
+              className="pointer-events-none absolute h-32 w-32 rounded-[42px] border-2 border-[#2CA568]/50"
+            />
+            <motion.div
+              initial={{ scale: 0.5, opacity: 0.5 }}
+              animate={{ scale: 2.8, opacity: 0 }}
+              transition={{ duration: 1.35, delay: 0.12, ease: "easeOut" }}
+              className="pointer-events-none absolute h-32 w-32 rounded-[42px] border-2 border-[#E2AD44]/40"
+            />
+
+            {/* Elastic Pop-in Avatar with shared layoutId */}
+            <motion.div
+              layoutId="memo-hero-avatar"
+              initial={{ scale: 0.35, rotate: -8 }}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: "spring", stiffness: 320, damping: 18 }}
+              className="relative shadow-[0_24px_60px_-15px_rgba(226,173,68,0.45)]"
+            >
+              <TalkingFaceIcon
+                state="speaking"
+                animateEntrance
+                className="h-32 w-32 sm:h-36 sm:w-36"
+              />
+            </motion.div>
+
+            {/* Mask-reveal Title */}
+            <div className="mt-5 overflow-hidden text-center">
+              <motion.div
+                initial={{ y: 36, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.45, delay: 0.32, ease: [0.22, 1, 0.36, 1] }}
+              >
+                <p
+                  className={`text-2xl font-bold tracking-tight sm:text-3xl ${
+                    isLight ? "text-[#1F2421]" : "text-[#F4F1EA]"
+                  }`}
+                >
+                  MEMO<span className="text-[#2CA568]">·</span>MT
+                </p>
+                <p
+                  className={`mt-1 text-xs font-medium tracking-[0.22em] uppercase ${
+                    isLight ? "text-stone-500" : "text-stone-400"
+                  }`}
+                >
+                  Archivio Personale
+                </p>
+              </motion.div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Top Navigation */}
       <header className="relative z-10 mx-auto flex max-w-4xl items-center justify-between px-4 pt-5 pb-2 sm:px-6">
         <div className="flex items-center gap-3">
-          <div className="relative">
-            <TalkingFaceIcon state={faceState} isLight={isLight} className="h-12 w-12" />
-          </div>
+          {!isLaunching ? (
+            <motion.button
+              type="button"
+              layoutId="memo-hero-avatar"
+              onClick={() => setIsLaunching(true)}
+              title="Rivedi animazione"
+              className="relative cursor-pointer transition-transform active:scale-95"
+              transition={{ type: "spring", stiffness: 280, damping: 24 }}
+            >
+              <TalkingFaceIcon state={faceState} isLight={isLight} className="h-12 w-12" />
+            </motion.button>
+          ) : (
+            <div className="h-12 w-12" />
+          )}
           <div>
             <h1
               className={`text-lg font-bold tracking-tight sm:text-xl ${
