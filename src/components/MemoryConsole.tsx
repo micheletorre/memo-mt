@@ -24,9 +24,12 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
-import type { MemoryRecord, SearchSynthesis, SessionUser } from "@/lib/types";
+import type { EventType, MemoryRecord, SearchSynthesis, SessionUser } from "@/lib/types";
+import { playArchiveSound } from "@/lib/sound";
 import TalkingFaceIcon, { type TalkingFaceState } from "./TalkingFaceIcon";
 
 interface MemoryConsoleProps {
@@ -192,6 +195,9 @@ export default function MemoryConsole({
   >("idle");
   const [theme, setTheme] = useState<"dark" | "light">("light");
   const [isLaunching, setIsLaunching] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [actionWave, setActionWave] = useState<{ id: number; type: EventType } | null>(null);
+  const [avatarBounce, setAvatarBounce] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -222,7 +228,7 @@ export default function MemoryConsole({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Load saved theme preference
+  // Load saved theme & sound preferences
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
@@ -231,11 +237,23 @@ export default function MemoryConsole({
       if (saved === "light" || saved === "dark") {
         setTheme(saved);
       }
+      const savedSound = window.localStorage.getItem("memo-sound");
+      if (savedSound === "off") {
+        setSoundEnabled(false);
+      }
     });
     return () => {
       active = false;
     };
   }, []);
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      window.localStorage.setItem("memo-sound", next ? "on" : "off");
+      return next;
+    });
+  };
 
   const toggleTheme = () => {
     setTheme((prev) => {
@@ -413,6 +431,7 @@ export default function MemoryConsole({
         throw new Error(data.error || "Impossibile salvare la nota");
       }
       const created = data.memory as MemoryRecord;
+      const evType: EventType = created.extracted?.event_type || "note";
       setInput("");
       setCustomDate("");
       setIsReminderMode(false);
@@ -420,8 +439,20 @@ export default function MemoryConsole({
       setShowAllArchive(false);
       setSynthesis(null);
       setSelectedLocation("");
+
+      if (soundEnabled) {
+        playArchiveSound(evType);
+      }
+      setActionWave({ id: Date.now(), type: evType });
+      setTimeout(() => setActionWave(null), 950);
+
       setJustArchived(created);
-      setTimeout(() => setJustArchived(null), 2800);
+      setTimeout(() => {
+        setJustArchived(null);
+        setAvatarBounce(true);
+        setTimeout(() => setAvatarBounce(false), 600);
+      }, 2250);
+
       showToast("Salvato nella tua memoria");
       await fetchMemories("", "", false);
     } catch (err) {
@@ -670,10 +701,23 @@ export default function MemoryConsole({
               layoutId="memo-hero-avatar"
               onClick={() => setIsLaunching(true)}
               title="Rivedi animazione"
-              className="relative cursor-pointer transition-transform active:scale-95"
-              transition={{ type: "spring", stiffness: 280, damping: 24 }}
+              animate={
+                avatarBounce
+                  ? { scale: [1, 1.22, 0.92, 1.06, 1], rotate: [0, -5, 4, 0] }
+                  : { scale: 1, rotate: 0 }
+              }
+              transition={
+                avatarBounce
+                  ? { duration: 0.52, ease: "easeOut" }
+                  : { type: "spring", stiffness: 280, damping: 24 }
+              }
+              className="relative cursor-pointer"
             >
-              <TalkingFaceIcon state={faceState} isLight={isLight} className="h-12 w-12" />
+              <TalkingFaceIcon
+                state={avatarBounce ? "speaking" : faceState}
+                isLight={isLight}
+                className="h-12 w-12"
+              />
             </motion.button>
           ) : (
             <div className="h-12 w-12" />
@@ -697,18 +741,37 @@ export default function MemoryConsole({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5">
-          <div
+          <motion.div
+            animate={avatarBounce ? { scale: [1, 1.12, 1] } : { scale: 1 }}
+            transition={{ duration: 0.4 }}
             className={`hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs sm:flex ${
               isLight
-                ? "border-slate-200 bg-white/80 text-slate-600 shadow-sm"
-                : "border-white/10 bg-white/[0.04] text-slate-300"
+                ? "border-[#E5DFD2] bg-white text-stone-600 shadow-sm"
+                : "border-[#2C313A] bg-[#1E2128] text-stone-300"
             }`}
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-cyan-400" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[#2CA568]" />
             <span>{totalCount} memorie</span>
             <span className="opacity-40">•</span>
             <span>{locations.length} luoghi</span>
-          </div>
+          </motion.div>
+
+          <button
+            type="button"
+            onClick={toggleSound}
+            title={soundEnabled ? "Disattiva effetti sonori" : "Attiva effetti sonori"}
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition ${
+              isLight
+                ? "border-[#E5DFD2] bg-white text-stone-600 hover:bg-stone-50 shadow-sm"
+                : "border-[#2C313A] bg-[#1E2128] text-stone-300 hover:bg-[#262A33]"
+            }`}
+          >
+            {soundEnabled ? (
+              <Volume2 className="h-4 w-4 text-[#2CA568]" />
+            ) : (
+              <VolumeX className="h-4 w-4 opacity-50" />
+            )}
+          </button>
 
           <button
             type="button"
@@ -820,12 +883,33 @@ export default function MemoryConsole({
         {/* Hero Omni-Bar */}
         <section className="mb-6">
           <div
-            className={`group relative rounded-[28px] border p-2.5 transition-all sm:p-3 ${
+            className={`group relative overflow-hidden rounded-[28px] border p-2.5 transition-all sm:p-3 ${
               isLight
                 ? "border-[#E5DFD2] bg-white shadow-[0_14px_38px_-18px_rgba(31,36,33,0.12)] focus-within:border-[#2CA568]/60"
                 : "border-[#2C313A] bg-[#1E2128] shadow-[0_14px_38px_-18px_rgba(0,0,0,0.5)] focus-within:border-[#2CA568]/60"
             }`}
           >
+            {/* Action Wave Effect on Archive */}
+            <AnimatePresence>
+              {actionWave && (
+                <motion.div
+                  key={actionWave.id}
+                  initial={{ scale: 0.15, opacity: 0.55 }}
+                  animate={{ scale: 3.4, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
+                  className="pointer-events-none absolute -right-6 -bottom-6 h-44 w-44 rounded-full"
+                  style={{
+                    background:
+                      actionWave.type === "move"
+                        ? "radial-gradient(circle, rgba(70,108,227,0.45) 0%, rgba(70,108,227,0) 70%)"
+                        : actionWave.type === "reminder"
+                        ? "radial-gradient(circle, rgba(226,173,68,0.5) 0%, rgba(226,173,68,0) 70%)"
+                        : "radial-gradient(circle, rgba(44,165,104,0.45) 0%, rgba(44,165,104,0) 70%)",
+                  }}
+                />
+              )}
+            </AnimatePresence>
             <div className="flex items-start gap-3 px-2.5 pt-2 pb-1 sm:px-3">
               <div
                 className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
@@ -1067,58 +1151,118 @@ export default function MemoryConsole({
           )}
         </section>
 
-        {/* Holographic Neural Ingestion Card (briefly shown right after archiving) */}
+        {/* Action-Themed Confirmation Card (glides up to avatar on exit) */}
         <AnimatePresence>
-          {justArchived && (
-            <motion.section
-              initial={{ opacity: 0, y: 12, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -26, scale: 0.9 }}
-              transition={{ duration: 0.35, ease: "easeOut" }}
-              className="mb-6 overflow-hidden rounded-2xl border border-cyan-400/40 bg-gradient-to-r from-indigo-500/15 via-cyan-500/10 to-emerald-500/15 p-4 shadow-[0_0_50px_-12px_rgba(34,211,238,0.45)] backdrop-blur-xl"
-            >
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-cyan-300 uppercase">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Memorizzato in archivio
-                </span>
-                <span className="text-slate-400">
-                  {formatDateTime(justArchived.occurred_at).full}
-                </span>
-              </div>
-              <p className="text-sm text-slate-100">{justArchived.raw_text}</p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {justArchived.remind_at && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-xs text-amber-200">
-                    <BellRing className="h-3 w-3" />
-                    Promemoria: {formatDateTime(justArchived.remind_at).full}
+          {justArchived && (() => {
+            const evType = justArchived.extracted?.event_type || "note";
+            const isMove = evType === "move";
+            const isRem = evType === "reminder";
+            const cardColors = isMove
+              ? isLight
+                ? "border-[#C7D2FE] bg-[#EEF2FF]/90 text-[#1F2421]"
+                : "border-[#466CE3]/40 bg-[#466CE3]/15 text-[#F4F1EA]"
+              : isRem
+              ? isLight
+                ? "border-[#FDE68A] bg-[#FEF7E6]/95 text-[#1F2421]"
+                : "border-[#E2AD44]/40 bg-[#E2AD44]/15 text-[#F4F1EA]"
+              : isLight
+              ? "border-[#A7F3D0] bg-[#ECFDF5]/95 text-[#1F2421]"
+              : "border-[#2CA568]/40 bg-[#2CA568]/15 text-[#F4F1EA]";
+            const accentText = isMove
+              ? isLight ? "text-[#3557C7]" : "text-[#93B4FF]"
+              : isRem
+              ? isLight ? "text-[#9A6B13]" : "text-[#FCD34D]"
+              : isLight ? "text-[#1E7A4D]" : "text-[#6EE7B7]";
+
+            return (
+              <motion.section
+                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -38, scale: 0.84 }}
+                transition={{ type: "spring", stiffness: 320, damping: 24 }}
+                className={`mb-6 overflow-hidden rounded-[24px] border p-4 shadow-md sm:p-5 ${cardColors}`}
+              >
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className={`inline-flex items-center gap-1.5 font-semibold tracking-wider uppercase ${accentText}`}>
+                    {isRem ? (
+                      <motion.span
+                        animate={{ rotate: [0, -18, 18, -12, 12, 0] }}
+                        transition={{ duration: 0.65, delay: 0.1 }}
+                        className="inline-flex"
+                      >
+                        <BellRing className="h-4 w-4" />
+                      </motion.span>
+                    ) : isMove ? (
+                      <motion.span
+                        animate={{ x: [0, 5, 0] }}
+                        transition={{ duration: 0.6, delay: 0.1 }}
+                        className="inline-flex"
+                      >
+                        <ArrowRight className="h-4 w-4" />
+                      </motion.span>
+                    ) : (
+                      <Check className="h-4 w-4" />
+                    )}
+                    {isRem
+                      ? "Promemoria programmato"
+                      : isMove
+                      ? "Spostamento memorizzato"
+                      : "Memorizzato in archivio"}
                   </span>
-                )}
-                {justArchived.extracted?.items?.map((item, i) => (
-                  <span
-                    key={i}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 text-xs text-indigo-200"
-                  >
-                    <Package className="h-3 w-3" />
-                    {item.qty ? `${item.qty}× ` : ""}
-                    {item.name}
+                  <span className={isLight ? "text-stone-500" : "text-stone-400"}>
+                    {formatDateTime(justArchived.occurred_at).full}
                   </span>
-                ))}
-                {(justArchived.extracted?.from_location ||
-                  justArchived.extracted?.to_locations?.length > 0) && (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-500/15 px-2 py-0.5 text-xs text-cyan-200">
-                    <MapPin className="h-3 w-3" />
-                    {justArchived.extracted.from_location && `Da: ${justArchived.extracted.from_location}`}
-                    {justArchived.extracted.from_location &&
-                      justArchived.extracted.to_locations?.length > 0 &&
-                      " → "}
-                    {justArchived.extracted.to_locations?.length > 0 &&
-                      `A: ${justArchived.extracted.to_locations.join(", ")}`}
-                  </span>
-                )}
-              </div>
-            </motion.section>
-          )}
+                </div>
+                <p className="text-base font-medium leading-relaxed">{justArchived.raw_text}</p>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {justArchived.remind_at && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                        isLight
+                          ? "border-amber-300 bg-amber-50 text-amber-800"
+                          : "border-amber-400/35 bg-amber-500/15 text-amber-200"
+                      }`}
+                    >
+                      <BellRing className="h-3.5 w-3.5" />
+                      Promemoria: {formatDateTime(justArchived.remind_at).full}
+                    </span>
+                  )}
+                  {justArchived.extracted?.items?.map((item, i) => (
+                    <span
+                      key={i}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                        isLight
+                          ? "border-indigo-300 bg-white/80 text-indigo-800"
+                          : "border-indigo-400/30 bg-indigo-500/15 text-indigo-200"
+                      }`}
+                    >
+                      <Package className="h-3.5 w-3.5" />
+                      {item.qty ? `${item.qty}× ` : ""}
+                      {item.name}
+                    </span>
+                  ))}
+                  {(justArchived.extracted?.from_location ||
+                    justArchived.extracted?.to_locations?.length > 0) && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                        isLight
+                          ? "border-sky-300 bg-white/80 text-sky-800"
+                          : "border-cyan-400/30 bg-cyan-500/15 text-cyan-200"
+                      }`}
+                    >
+                      <MapPin className="h-3.5 w-3.5" />
+                      {justArchived.extracted.from_location && `Da: ${justArchived.extracted.from_location}`}
+                      {justArchived.extracted.from_location &&
+                        justArchived.extracted.to_locations?.length > 0 &&
+                        " → "}
+                      {justArchived.extracted.to_locations?.length > 0 &&
+                        `A: ${justArchived.extracted.to_locations.join(", ")}`}
+                    </span>
+                  )}
+                </div>
+              </motion.section>
+            );
+          })()}
         </AnimatePresence>
 
         {/* AI Synthesis Card ("Dove & Quando") */}
