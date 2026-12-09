@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import type { MemoryRecord, SearchSynthesis, SessionUser } from "@/lib/types";
+import TalkingFaceIcon, { type TalkingFaceState } from "./TalkingFaceIcon";
 
 interface MemoryConsoleProps {
   user: SessionUser;
@@ -145,6 +146,8 @@ export default function MemoryConsole({
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [customDate, setCustomDate] = useState("");
   const [showAllArchive, setShowAllArchive] = useState(false);
+  const [justArchived, setJustArchived] = useState<MemoryRecord | null>(null);
+  const [spotlight, setSpotlight] = useState<{ x: number; y: number } | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -238,12 +241,15 @@ export default function MemoryConsole({
       if (!res.ok) {
         throw new Error(data.error || "Impossibile salvare la nota");
       }
+      const created = data.memory as MemoryRecord;
       setInput("");
       setCustomDate("");
       setShowDatePicker(false);
       setShowAllArchive(false);
       setSynthesis(null);
       setSelectedLocation("");
+      setJustArchived(created);
+      setTimeout(() => setJustArchived(null), 2800);
       showToast("Salvato nella tua memoria");
       await fetchMemories("", "", false);
     } catch (err) {
@@ -338,6 +344,13 @@ export default function MemoryConsole({
   const hasQuery = input.trim().length > 0;
   const isFiltering = hasQuery || selectedLocation.length > 0;
   const showResults = isFiltering || showAllArchive;
+  const faceState: TalkingFaceState = isListening
+    ? "listening"
+    : isSaving || isSearching || isSynthesizing
+    ? "thinking"
+    : justArchived || synthesis
+    ? "speaking"
+    : "idle";
   const initials = useMemo(() => {
     return (user.name || user.email)
       .split(" ")
@@ -348,10 +361,21 @@ export default function MemoryConsole({
   }, [user]);
 
   return (
-    <div className="relative min-h-screen bg-[#07080d] text-slate-100">
-      {/* Ambient Neural Glow + Dot Grid */}
+    <div
+      onMouseMove={(e) => setSpotlight({ x: e.clientX, y: e.clientY })}
+      className="relative min-h-screen bg-[#07080d] text-slate-100"
+    >
+      {/* Ambient Neural Glow + Dot Grid + Interactive Cursor Spotlight */}
       <div className="pointer-events-none fixed inset-0 bg-neural-grid opacity-70" />
       <div className="pointer-events-none fixed -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-gradient-to-tr from-indigo-600/20 via-cyan-500/15 to-violet-600/20 blur-[130px]" />
+      {spotlight && (
+        <div
+          className="pointer-events-none fixed inset-0 transition-opacity duration-300"
+          style={{
+            background: `radial-gradient(520px circle at ${spotlight.x}px ${spotlight.y}px, rgba(56, 189, 248, 0.08), transparent 65%)`,
+          }}
+        />
+      )}
 
       {/* Toast Notification */}
       <AnimatePresence>
@@ -371,9 +395,17 @@ export default function MemoryConsole({
       {/* Top Navigation */}
       <header className="relative z-10 mx-auto flex max-w-4xl items-center justify-between px-4 pt-5 pb-2 sm:px-6">
         <div className="flex items-center gap-3">
-          <div className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-400/30 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 shadow-lg shadow-indigo-500/10">
-            <Sparkles className="h-5 w-5 text-cyan-300" />
-            <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-[#07080d]" />
+          <div className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-indigo-400/30 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10 shadow-lg shadow-cyan-500/10">
+            <TalkingFaceIcon state={faceState} className="h-7 w-7" />
+            <span
+              className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#07080d] ${
+                faceState === "listening"
+                  ? "animate-ping bg-rose-400"
+                  : faceState === "thinking"
+                  ? "animate-pulse bg-cyan-400"
+                  : "bg-emerald-400"
+              }`}
+            />
           </div>
           <div>
             <h1 className="text-base font-semibold tracking-tight text-white sm:text-lg">
@@ -576,6 +608,54 @@ export default function MemoryConsole({
             <p className="mt-2 px-2 text-xs text-rose-400">{errorMsg}</p>
           )}
         </section>
+
+        {/* Holographic Neural Ingestion Card (briefly shown right after archiving) */}
+        <AnimatePresence>
+          {justArchived && (
+            <motion.section
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -26, scale: 0.9 }}
+              transition={{ duration: 0.35, ease: "easeOut" }}
+              className="mb-6 overflow-hidden rounded-2xl border border-cyan-400/40 bg-gradient-to-r from-indigo-500/15 via-cyan-500/10 to-emerald-500/15 p-4 shadow-[0_0_50px_-12px_rgba(34,211,238,0.45)] backdrop-blur-xl"
+            >
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider text-cyan-300 uppercase">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Ingestione Neurale completata
+                </span>
+                <span className="text-slate-400">
+                  {formatDateTime(justArchived.occurred_at).full}
+                </span>
+              </div>
+              <p className="text-sm text-slate-100">{justArchived.raw_text}</p>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {justArchived.extracted?.items?.map((item, i) => (
+                  <span
+                    key={i}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 text-xs text-indigo-200"
+                  >
+                    <Package className="h-3 w-3" />
+                    {item.qty ? `${item.qty}× ` : ""}
+                    {item.name}
+                  </span>
+                ))}
+                {(justArchived.extracted?.from_location ||
+                  justArchived.extracted?.to_locations?.length > 0) && (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-500/15 px-2 py-0.5 text-xs text-cyan-200">
+                    <MapPin className="h-3 w-3" />
+                    {justArchived.extracted.from_location && `Da: ${justArchived.extracted.from_location}`}
+                    {justArchived.extracted.from_location &&
+                      justArchived.extracted.to_locations?.length > 0 &&
+                      " → "}
+                    {justArchived.extracted.to_locations?.length > 0 &&
+                      `A: ${justArchived.extracted.to_locations.join(", ")}`}
+                  </span>
+                )}
+              </div>
+            </motion.section>
+          )}
+        </AnimatePresence>
 
         {/* AI Synthesis Card ("Dove & Quando") */}
         <AnimatePresence>

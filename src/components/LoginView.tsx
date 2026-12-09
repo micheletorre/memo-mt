@@ -1,4 +1,5 @@
-import { Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { Lock, ShieldCheck } from "lucide-react";
+import TalkingFaceIcon from "./TalkingFaceIcon";
 
 const ERROR_MESSAGES: Record<string, string> = {
   unauthorized:
@@ -28,7 +29,7 @@ export default function LoginView({
       <div className="relative z-10 w-full max-w-md rounded-3xl border border-white/15 bg-slate-900/75 p-8 shadow-[0_0_90px_-20px_rgba(99,102,241,0.45)] backdrop-blur-2xl">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-400/30 bg-gradient-to-br from-indigo-500/20 to-cyan-500/10">
-            <Sparkles className="h-6 w-6 text-cyan-300" />
+            <TalkingFaceIcon state="idle" className="h-7 w-7" />
           </div>
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-white">
