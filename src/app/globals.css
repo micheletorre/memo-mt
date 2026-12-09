@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #07080d;
-  --foreground: #f1f5f9;
+  --background: #14161b;
+  --foreground: #f4f1ea;
 }
 
 @theme inline {
@@ -14,15 +14,15 @@
 
 html,
 body {
-  background: #07080d;
-  color: #f1f5f9;
+  background: #14161b;
+  color: #f4f1ea;
   font-family: var(--font-poppins), system-ui, -apple-system, sans-serif;
   overflow-x: hidden;
 }
 
-/* Subtle dot-grid + ambient dark surface */
+/* Subtle warm dot-grid */
 .bg-neural-grid {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(120, 113, 108, 0.14) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -35,9 +35,9 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(120, 113, 108, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.4);
+  background: rgba(120, 113, 108, 0.45);
 }

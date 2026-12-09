@@ -1,25 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#07080D"/>
-  <rect x="16" y="16" width="480" height="480" rx="98" stroke="url(#borderGrad)" stroke-width="4" opacity="0.75"/>
-  <circle cx="256" cy="256" r="160" fill="url(#glowGrad)" opacity="0.26"/>
-  <path d="M136 424V356C100 324 80 276 80 220C80 136 142 80 220 80C274 80 314 108 330 150L358 204C365 216 358 230 345 234L326 238V260C326 268 332 274 338 279C331 290 323 299 323 310C323 340 301 360 266 360H236V424" stroke="url(#faceGrad)" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="260" cy="188" r="16" fill="#E0F2FE"/>
-  <path d="M376 232C390 250 390 286 376 304" stroke="#38BDF8" stroke-width="22" stroke-linecap="round"/>
-  <path d="M416 204C440 236 440 300 416 332" stroke="#38BDF8" stroke-width="22" stroke-linecap="round" opacity="0.75"/>
-  <path d="M456 176C488 222 488 314 456 360" stroke="#818CF8" stroke-width="20" stroke-linecap="round" opacity="0.5"/>
-  <defs>
-    <linearGradient id="borderGrad" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#6366F1"/>
-      <stop offset="1" stop-color="#22D3EE"/>
-    </linearGradient>
-    <radialGradient id="glowGrad" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(256 256) rotate(90) scale(160)">
-      <stop stop-color="#38BDF8"/>
-      <stop offset="1" stop-color="#07080D" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="faceGrad" x1="80" y1="80" x2="336" y2="424" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#F8FAFC"/>
-      <stop offset="0.6" stop-color="#A5B4FC"/>
-      <stop offset="1" stop-color="#38BDF8"/>
-    </linearGradient>
-  </defs>
+  <rect width="512" height="512" rx="144" fill="#E2AD44"/>
+  <!-- Shoulders -->
+  <path d="M94 512C94 405 162 350 256 350C350 350 418 405 418 512H94Z" fill="#25344F"/>
+  <!-- Neck -->
+  <rect x="222" y="290" width="68" height="76" rx="30" fill="#E8B99B"/>
+  <!-- Faceless Head -->
+  <rect x="170" y="136" width="172" height="188" rx="86" fill="#F2C8AD"/>
+  <!-- Hair -->
+  <path d="M170 208C170 148 208 115 256 115C304 115 342 148 342 204C316 174 286 166 256 166C222 166 192 182 170 208Z" fill="#24292F"/>
+  <!-- Floating Green Wave Badge -->
+  <circle cx="400" cy="400" r="68" fill="#2CA568"/>
+  <rect x="366" y="388" width="15" height="30" rx="7.5" fill="#F4F1EA"/>
+  <rect x="392.5" y="370" width="15" height="64" rx="7.5" fill="#F4F1EA"/>
+  <rect x="419" y="383" width="15" height="40" rx="7.5" fill="#F4F1EA"/>
 </svg>

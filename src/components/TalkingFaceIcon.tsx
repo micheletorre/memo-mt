@@ -13,98 +13,100 @@ interface TalkingFaceIconProps {
 
 export default function TalkingFaceIcon({
   state = "idle",
-  className = "h-6 w-6",
-  isLight = false,
+  className = "h-10 w-10",
 }: TalkingFaceIconProps) {
-  const isActive = state !== "idle";
-  const waveColor =
-    state === "listening" ? "#f43f5e" : isLight ? "#0284c7" : "#38bdf8";
+  const isListening = state === "listening";
+  const isThinking = state === "thinking";
+  const isSpeaking = state === "speaking";
+  const isActive = isListening || isThinking || isSpeaking;
+
+  const badgeFill = isListening ? "#E11D48" : "#2CA568";
 
   return (
     <svg
-      viewBox="0 0 64 64"
+      viewBox="0 0 120 120"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       aria-hidden="true"
     >
-      <defs>
-        <linearGradient id="faceStroke" x1="10" y1="10" x2="42" y2="54" gradientUnits="userSpaceOnUse">
-          <stop stopColor={isLight ? "#0f172a" : "#F8FAFC"} />
-          <stop offset="0.6" stopColor={isLight ? "#4f46e5" : "#A5B4FC"} />
-          <stop offset="1" stopColor={isLight ? "#0284c7" : "#38BDF8"} />
-        </linearGradient>
-      </defs>
+      {/* Warm Ochre Squircle */}
+      <rect width="120" height="120" rx="34" fill="#E2AD44" />
 
-      {/* Minimalist Side-Profile Face */}
-      <motion.path
-        d="M17 53V44.5C12.5 40.5 10 34.5 10 27.5C10 17 17.8 10 27.5 10C34.2 10 39.2 13.5 41.2 18.8L44.8 25.5C45.6 27 44.8 28.8 43.1 29.2L40.8 29.7V32.4C40.8 33.4 41.5 34.2 42.3 34.8C41.4 36.2 40.4 37.3 40.4 38.7C40.4 42.4 37.6 45 33.2 45H29.5V53"
-        stroke="url(#faceStroke)"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        animate={
-          state === "thinking"
-            ? { opacity: [0.7, 1, 0.7] }
-            : { opacity: 1 }
-        }
-        transition={{ duration: 1.2, repeat: state === "thinking" ? Infinity : 0 }}
+      {/* Shoulders */}
+      <path
+        d="M22 120C22 95 38 82 60 82C82 82 98 95 98 120H22Z"
+        fill="#25344F"
       />
 
-      {/* Minimal Eye */}
-      <circle cx="32.5" cy="23.5" r="2" fill={isLight ? "#0284c7" : "#E0F2FE"} />
+      {/* Neck */}
+      <rect x="52" y="68" width="16" height="18" rx="7" fill="#E8B99B" />
 
-      {/* Sound Wave 1 (inner) */}
-      <motion.path
-        d="M47 29C48.8 31.2 48.8 35.8 47 38"
-        stroke={waveColor}
-        strokeWidth="2.6"
-        strokeLinecap="round"
+      {/* Faceless Head */}
+      <rect x="40" y="32" width="40" height="44" rx="20" fill="#F2C8AD" />
+
+      {/* Hair */}
+      <path
+        d="M40 49C40 35 49 27 60 27C71 27 80 35 80 48C74 41 67 39 60 39C52 39 45 43 40 49Z"
+        fill="#24292F"
+      />
+
+      {/* Floating Green Voice Badge */}
+      <circle cx="94" cy="94" r="16" fill={badgeFill} />
+
+      {/* Animated Equalizer Bars */}
+      <motion.rect
+        x="86"
+        y="91"
+        width="3.5"
+        height="7"
+        rx="1.75"
+        fill="#F4F1EA"
         animate={
           isActive
-            ? { opacity: [0.35, 1, 0.35], scale: [0.95, 1.06, 0.95] }
-            : { opacity: [0.5, 0.9, 0.5] }
+            ? { height: [7, 13, 6, 11, 7], y: [91, 88, 91.5, 89, 91] }
+            : { opacity: [0.85, 1, 0.85] }
         }
         transition={{
-          duration: state === "listening" ? 0.65 : 2.2,
+          duration: isListening ? 0.5 : 1.4,
           repeat: Infinity,
           ease: "easeInOut",
         }}
       />
-
-      {/* Sound Wave 2 (middle) */}
-      <motion.path
-        d="M52 25.5C55 29.5 55 37.5 52 41.5"
-        stroke={waveColor}
-        strokeWidth="2.6"
-        strokeLinecap="round"
+      <motion.rect
+        x="92.25"
+        y="87"
+        width="3.5"
+        height="15"
+        rx="1.75"
+        fill="#F4F1EA"
         animate={
           isActive
-            ? { opacity: [0.25, 1, 0.25], scale: [0.94, 1.08, 0.94] }
-            : { opacity: [0.3, 0.75, 0.3] }
+            ? { height: [15, 7, 16, 9, 15], y: [87, 91, 86.5, 90, 87] }
+            : { opacity: [0.9, 1, 0.9] }
         }
         transition={{
-          duration: state === "listening" ? 0.65 : 2.2,
-          delay: 0.16,
+          duration: isListening ? 0.5 : 1.4,
+          delay: 0.12,
           repeat: Infinity,
           ease: "easeInOut",
         }}
       />
-
-      {/* Sound Wave 3 (outer) */}
-      <motion.path
-        d="M57 22C61 27.8 61 39.2 57 45"
-        stroke={waveColor}
-        strokeWidth="2.4"
-        strokeLinecap="round"
+      <motion.rect
+        x="98.5"
+        y="90"
+        width="3.5"
+        height="9"
+        rx="1.75"
+        fill="#F4F1EA"
         animate={
           isActive
-            ? { opacity: [0.15, 0.95, 0.15], scale: [0.92, 1.1, 0.92] }
-            : { opacity: [0.15, 0.5, 0.15] }
+            ? { height: [9, 15, 7, 12, 9], y: [90, 87, 91, 88.5, 90] }
+            : { opacity: [0.85, 1, 0.85] }
         }
         transition={{
-          duration: state === "listening" ? 0.65 : 2.2,
-          delay: 0.32,
+          duration: isListening ? 0.5 : 1.4,
+          delay: 0.24,
           repeat: Infinity,
           ease: "easeInOut",
         }}
