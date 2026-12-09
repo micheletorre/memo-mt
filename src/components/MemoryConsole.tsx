@@ -144,6 +144,7 @@ export default function MemoryConsole({
   const [isListening, setIsListening] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [customDate, setCustomDate] = useState("");
+  const [showAllArchive, setShowAllArchive] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -240,6 +241,7 @@ export default function MemoryConsole({
       setInput("");
       setCustomDate("");
       setShowDatePicker(false);
+      setShowAllArchive(false);
       setSynthesis(null);
       setSelectedLocation("");
       showToast("Salvato nella tua memoria");
@@ -334,6 +336,8 @@ export default function MemoryConsole({
   };
 
   const hasQuery = input.trim().length > 0;
+  const isFiltering = hasQuery || selectedLocation.length > 0;
+  const showResults = isFiltering || showAllArchive;
   const initials = useMemo(() => {
     return (user.name || user.email)
       .split(" ")
@@ -622,18 +626,28 @@ export default function MemoryConsole({
         </AnimatePresence>
 
         {/* Location Filter Pills */}
-        {locations.length > 0 && (
+        {(locations.length > 0 || totalCount > 0) && (
           <section className="mb-6 flex items-center gap-2 overflow-x-auto pb-1">
             <button
               type="button"
-              onClick={() => setSelectedLocation("")}
+              onClick={() => {
+                if (selectedLocation) {
+                  setSelectedLocation("");
+                } else {
+                  setShowAllArchive((v) => !v);
+                }
+              }}
               className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                selectedLocation === ""
+                showAllArchive && !selectedLocation
                   ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
                   : "border-white/10 bg-white/[0.03] text-slate-400 hover:bg-white/[0.08] hover:text-slate-200"
               }`}
             >
-              Tutti ({totalCount})
+              {selectedLocation
+                ? "Mostra tutti"
+                : showAllArchive
+                ? `Nascondi archivio (${totalCount})`
+                : `Sfoglia archivio (${totalCount})`}
             </button>
             {locations.map((loc) => (
               <button
@@ -657,7 +671,20 @@ export default function MemoryConsole({
 
         {/* Timeline of Memories */}
         <section className="relative">
-          {memories.length === 0 ? (
+          {!showResults ? (
+            <div className="rounded-3xl border border-white/10 bg-white/[0.02] px-6 py-10 text-center backdrop-blur-md">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-cyan-400/20 bg-cyan-500/10 text-cyan-300">
+                <Search className="h-5 w-5" />
+              </div>
+              <h2 className="text-sm font-semibold text-slate-200 sm:text-base">
+                Archivio protetto in standby
+              </h2>
+              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-400 sm:text-sm">
+                Le note archiviate restano nascoste finché non cerchi una parola o selezioni un luogo.
+                Scrivi nella barra qui sopra per salvare o interrogare la memoria.
+              </p>
+            </div>
+          ) : memories.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-white/15 bg-white/[0.02] p-8 text-center backdrop-blur-md">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-300">
                 <Sparkles className="h-6 w-6" />
