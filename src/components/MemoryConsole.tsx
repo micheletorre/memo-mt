@@ -9,7 +9,9 @@ import {
   BellOff,
   BellRing,
   CalendarClock,
+  Camera,
   Check,
+  Clock,
   Edit3,
   Hash,
   Loader2,
@@ -37,6 +39,8 @@ interface MemoryConsoleProps {
   initialMemories: MemoryRecord[];
   initialLocations: string[];
   initialTotalCount: number;
+  initialUpcomingCount: number;
+  initialSharedText?: string;
   dbConfigured: boolean;
 }
 
@@ -163,13 +167,16 @@ export default function MemoryConsole({
   initialMemories,
   initialLocations,
   initialTotalCount,
+  initialUpcomingCount,
+  initialSharedText = "",
   dbConfigured,
 }: MemoryConsoleProps) {
   const [memories, setMemories] = useState<MemoryRecord[]>(initialMemories);
   const [locations, setLocations] = useState<string[]>(initialLocations);
   const [totalCount, setTotalCount] = useState<number>(initialTotalCount);
+  const [upcomingCount, setUpcomingCount] = useState<number>(initialUpcomingCount);
 
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialSharedText);
   const [selectedLocation, setSelectedLocation] = useState<string>("");
   const [synthesis, setSynthesis] = useState<SearchSynthesis | null>(null);
 
@@ -201,8 +208,13 @@ export default function MemoryConsole({
   const [actionWave, setActionWave] = useState<{ id: number; type: EventType } | null>(null);
   const [avatarBounce, setAvatarBounce] = useState(false);
   const [mode, setMode] = useState<"write" | "search">("write");
+  const [showUpcoming, setShowUpcoming] = useState(false);
+  const [upcomingReminders, setUpcomingReminders] = useState<MemoryRecord[]>([]);
+  const [isLoadingUpcoming, setIsLoadingUpcoming] = useState(false);
+  const [isReadingPhoto, setIsReadingPhoto] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const voiceTranscriptRef = useRef<string>("");
   const router = useRouter();
@@ -454,6 +466,9 @@ export default function MemoryConsole({
 
       setJustArchived(created);
       setTotalCount((c) => c + 1);
+      if (created.remind_at) {
+        setUpcomingCount((c) => c + 1);
+      }
       const newLocs = [
         ...(created.extracted?.from_location ? [created.extracted.from_location] : []),
         ...(created.extracted?.to_locations ?? []),
@@ -584,6 +599,119 @@ export default function MemoryConsole({
     rec.start();
   };
 
+  const loadUpcomingReminders = useCallback(async () => {
+    if (!dbConfigured) return;
+    setIsLoadingUpcoming(true);
+    try {
+      const res = await fetch("/api/reminders", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { reminders?: MemoryRecord[] };
+      const list = data.reminders ?? [];
+      setUpcomingReminders(list);
+      setUpcomingCount(list.length);
+    } finally {
+      setIsLoadingUpcoming(false);
+    }
+  }, [dbConfigured]);
+
+  const handleReminderAction = async (
+    id: string,
+    action: "complete" | "snooze",
+    minutes?: number
+  ) => {
+    try {
+      const res = await fetch(`/api/reminders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, minutes }),
+      });
+      if (!res.ok) throw new Error("Aggiornamento promemoria fallito");
+      const data = (await res.json()) as { reminder: MemoryRecord };
+      if (action === "complete") {
+        setUpcomingReminders((prev) => prev.filter((r) => r.id !== id));
+        setUpcomingCount((c) => Math.max(0, c - 1));
+        if (soundEnabled) playArchiveSound("note");
+        showToast("Promemoria completato!");
+      } else {
+        setUpcomingReminders((prev) =>
+          prev.map((r) => (r.id === id ? data.reminder : r))
+        );
+        if (soundEnabled) playArchiveSound("reminder");
+        showToast(minutes === 1440 ? "Rimandato a domani" : "Rimandato di 1 ora");
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Errore promemoria");
+    }
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setIsReadingPhoto(true);
+    setErrorMsg(null);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          const maxDim = 1280;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            URL.revokeObjectURL(url);
+            reject(new Error("Canvas non disponibile"));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          URL.revokeObjectURL(url);
+          resolve(dataUrl.split(",")[1] || "");
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("Impossibile leggere l'immagine"));
+        };
+        img.src = url;
+      });
+
+      const res = await fetch("/api/memories/ocr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: base64,
+          mimeType: "image/jpeg",
+          note: input.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as { text?: string; error?: string };
+      if (!res.ok || !data.text) {
+        throw new Error(data.error || "Errore lettura foto");
+      }
+      setInput(data.text);
+      if (soundEnabled) playArchiveSound("note");
+      showToast("Testo estratto dalla foto!");
+      inputRef.current?.focus();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Errore lettura foto");
+    } finally {
+      setIsReadingPhoto(false);
+    }
+  };
+
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
@@ -597,7 +725,7 @@ export default function MemoryConsole({
   const showResults = isFiltering || showAllArchive;
   const faceState: TalkingFaceState = isListening
     ? "listening"
-    : isSaving || isSearching || isSynthesizing || isCleaningVoice
+    : isSaving || isSearching || isSynthesizing || isCleaningVoice || isReadingPhoto
     ? "thinking"
     : justArchived || synthesis
     ? "speaking"
@@ -1103,6 +1231,42 @@ export default function MemoryConsole({
                   )}
                 </button>
 
+                {!isSearchMode && (
+                  <>
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={(e) => void handlePhotoChange(e)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={isReadingPhoto}
+                      title="Scatta o carica una foto (legge il testo in automatico)"
+                      className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 sm:text-sm ${
+                        isLight
+                          ? "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                          : "border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10"
+                      }`}
+                    >
+                      {isReadingPhoto ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin text-[#E2AD44]" />
+                          <span>Leggo foto…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Camera className="h-4 w-4 text-[#E2AD44]" />
+                          <span>Foto</span>
+                        </>
+                      )}
+                    </button>
+                  </>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowDatePicker((v) => !v)}
@@ -1463,6 +1627,29 @@ export default function MemoryConsole({
               </button>
             )}
 
+            {upcomingCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !showUpcoming;
+                  setShowUpcoming(next);
+                  if (next) void loadUpcomingReminders();
+                }}
+                className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition sm:text-xs ${
+                  showUpcoming
+                    ? isLight
+                      ? "bg-[#FEF7E6] text-[#9A6B13] ring-1 ring-[#E2AD44]/40"
+                      : "bg-[#E2AD44]/20 text-[#FCD34D] ring-1 ring-[#E2AD44]/40"
+                    : isLight
+                    ? "text-[#9A6B13] hover:bg-[#FEF7E6]"
+                    : "text-[#FCD34D]/80 hover:bg-[#E2AD44]/15"
+                }`}
+              >
+                <Clock className="h-3 w-3" />
+                {showUpcoming ? "Chiudi scadenze" : `In scadenza (${upcomingCount})`}
+              </button>
+            )}
+
             {(showResults || showLocations) &&
               locations.map((loc) => (
                 <button
@@ -1487,6 +1674,97 @@ export default function MemoryConsole({
               ))}
           </section>
         )}
+
+        {/* Upcoming Reminders Panel */}
+        <AnimatePresence>
+          {showUpcoming && (
+            <motion.section
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className={`mb-6 rounded-[24px] border p-4 sm:p-5 ${
+                isLight
+                  ? "border-[#FDE68A] bg-[#FEF7E6]/80"
+                  : "border-[#E2AD44]/30 bg-[#E2AD44]/10"
+              }`}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase sm:text-sm ${
+                    isLight ? "text-[#9A6B13]" : "text-[#FCD34D]"
+                  }`}
+                >
+                  <BellRing className="h-4 w-4" />
+                  Promemoria in scadenza
+                </span>
+                {isLoadingUpcoming && <Loader2 className="h-4 w-4 animate-spin opacity-60" />}
+              </div>
+
+              {upcomingReminders.length === 0 && !isLoadingUpcoming ? (
+                <p className={`text-sm ${isLight ? "text-stone-600" : "text-stone-300"}`}>
+                  Nessun promemoria attivo al momento.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {upcomingReminders.map((rem) => (
+                    <div
+                      key={rem.id}
+                      className={`flex flex-col justify-between gap-2.5 rounded-2xl border p-3.5 sm:flex-row sm:items-center ${
+                        isLight
+                          ? "border-[#E5DFD2] bg-white"
+                          : "border-[#2C313A] bg-[#1E2128]"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className={`text-sm font-medium sm:text-base ${isLight ? "text-[#1F2421]" : "text-[#F4F1EA]"}`}>
+                          {rem.raw_text}
+                        </p>
+                        {rem.remind_at && (
+                          <p className={`mt-1 inline-flex items-center gap-1 text-xs ${isLight ? "text-[#9A6B13]" : "text-[#FCD34D]"}`}>
+                            <Clock className="h-3 w-3" />
+                            {formatDateTime(rem.remind_at).full}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleReminderAction(rem.id, "complete")}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#2CA568] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#25905A]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Fatto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleReminderAction(rem.id, "snooze", 60)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                            isLight
+                              ? "border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
+                              : "border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700"
+                          }`}
+                        >
+                          +1 ora
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleReminderAction(rem.id, "snooze", 1440)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                            isLight
+                              ? "border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100"
+                              : "border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700"
+                          }`}
+                        >
+                          Domani
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.section>
+          )}
+        </AnimatePresence>
 
         {/* Timeline of Memories */}
         <section className="relative">

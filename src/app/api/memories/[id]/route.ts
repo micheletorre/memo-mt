@@ -6,7 +6,7 @@ import {
   isDatabaseConfigured,
   updateMemory,
 } from "@/lib/db";
-import { extractMemoryMetadata, heuristicExtract } from "@/lib/ai";
+import { extractMemoryMetadata, generateEmbedding, heuristicExtract } from "@/lib/ai";
 
 export async function PATCH(
   request: NextRequest,
@@ -36,12 +36,16 @@ export async function PATCH(
 
     after(async () => {
       try {
-        const aiExtracted = await extractMemoryMetadata(rawText);
+        const [aiExtracted, embedding] = await Promise.all([
+          extractMemoryMetadata(rawText),
+          generateEmbedding(rawText),
+        ]);
         await enrichMemoryMetadata(
           id,
           rawText,
           aiExtracted,
-          aiExtracted.remind_at ?? null
+          aiExtracted.remind_at ?? null,
+          embedding
         );
       } catch (bgErr) {
         console.warn("Background AI enrichment on PATCH failed:", bgErr);

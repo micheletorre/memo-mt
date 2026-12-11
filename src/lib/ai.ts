@@ -301,3 +301,56 @@ Compito:
     return trimmed;
   }
 }
+
+export async function generateEmbedding(text: string): Promise<number[] | null> {
+  const clean = text.trim();
+  if (!clean) return null;
+
+  const ai = getAIClient();
+  if (!ai) return null;
+
+  try {
+    const res = await ai.models.embedContent({
+      model: "gemini-embedding-001",
+      contents: clean,
+      config: { outputDimensionality: 768 },
+    });
+    const values = res.embeddings?.[0]?.values;
+    return Array.isArray(values) && values.length === 768 ? values : null;
+  } catch (err) {
+    console.warn("Gemini embedding fallback:", err);
+    return null;
+  }
+}
+
+export async function extractTextFromImage(
+  base64Data: string,
+  mimeType: string,
+  caption?: string
+): Promise<string> {
+  const ai = getAIClient();
+  if (!ai) {
+    throw new Error("GEMINI_API_KEY non configurata per la lettura foto.");
+  }
+
+  const prompt = caption?.trim()
+    ? `L'utente ha scattato o caricato questa foto con la nota: "${caption.trim()}".
+Leggi tutto il testo visibile nell'immagine (etichette, ricevute, codici, appunti, cartelli) e descrivi brevemente cosa/dove si vede.
+Restituisci un singolo appunto chiaro e completo in italiano (massimo 3-4 frasi) che unisca la nota dell'utente e le informazioni lette dalla foto.`
+    : `Leggi tutto il testo visibile in questa immagine (etichette, ricevute, codici, appunti, cartelli) e descrivi brevemente gli oggetti o il luogo visibili.
+Restituisci un singolo appunto chiaro e ricercabile in italiano (massimo 3-4 frasi), pronto per essere archiviato.`;
+
+  const response = await ai.interactions.create({
+    model: MODEL_NAME,
+    input: [
+      { type: "text", text: prompt },
+      { type: "image", data: base64Data, mime_type: mimeType },
+    ],
+  });
+
+  const text = response.output_text?.trim();
+  if (!text) {
+    throw new Error("Impossibile estrarre testo dall'immagine.");
+  }
+  return text;
+}

@@ -21,6 +21,7 @@ export interface MemoryRecord {
   occurred_at: string;
   remind_at: string | null;
   reminded_at: string | null;
+  completed_at: string | null;
   created_at: string;
   updated_at: string;
   extracted: ExtractedMetadata;

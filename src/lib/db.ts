@@ -37,6 +37,7 @@ export async function ensureSchema(): Promise<void> {
       const pool = getPool();
       await pool.query(`
         CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE EXTENSION IF NOT EXISTS vector;
         CREATE TABLE IF NOT EXISTS memories (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           raw_text TEXT NOT NULL,
@@ -45,20 +46,26 @@ export async function ensureSchema(): Promise<void> {
           occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           remind_at TIMESTAMPTZ,
           reminded_at TIMESTAMPTZ,
+          completed_at TIMESTAMPTZ,
+          embedding vector(768),
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         ALTER TABLE memories ADD COLUMN IF NOT EXISTS remind_at TIMESTAMPTZ;
         ALTER TABLE memories ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ;
+        ALTER TABLE memories ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+        ALTER TABLE memories ADD COLUMN IF NOT EXISTS embedding vector(768);
         CREATE INDEX IF NOT EXISTS idx_memories_occurred_at
           ON memories (occurred_at DESC);
         CREATE INDEX IF NOT EXISTS idx_memories_due_reminders
           ON memories (remind_at)
-          WHERE remind_at IS NOT NULL AND reminded_at IS NULL;
+          WHERE remind_at IS NOT NULL AND reminded_at IS NULL AND completed_at IS NULL;
         CREATE INDEX IF NOT EXISTS idx_memories_fts_it
           ON memories USING GIN (to_tsvector('italian', search_text));
         CREATE INDEX IF NOT EXISTS idx_memories_trgm
           ON memories USING GIN (search_text gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_memories_embedding
+          ON memories USING hnsw (embedding vector_cosine_ops);
 
         CREATE TABLE IF NOT EXISTS push_subscriptions (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -101,6 +108,7 @@ function mapRow(row: {
   occurred_at: Date | string;
   remind_at?: Date | string | null;
   reminded_at?: Date | string | null;
+  completed_at?: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 }): MemoryRecord {
@@ -111,6 +119,7 @@ function mapRow(row: {
     occurred_at: new Date(row.occurred_at).toISOString(),
     remind_at: row.remind_at ? new Date(row.remind_at).toISOString() : null,
     reminded_at: row.reminded_at ? new Date(row.reminded_at).toISOString() : null,
+    completed_at: row.completed_at ? new Date(row.completed_at).toISOString() : null,
     created_at: new Date(row.created_at).toISOString(),
     updated_at: new Date(row.updated_at).toISOString(),
   };
@@ -134,7 +143,7 @@ export async function createMemory(
     `
     INSERT INTO memories (raw_text, search_text, extracted, occurred_at, remind_at)
     VALUES ($1, $2, $3::jsonb, $4, $5)
-    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
+    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
     `,
     [rawText.trim(), searchText, JSON.stringify(extracted), occurred.toISOString(), remindIso]
   );
@@ -146,27 +155,41 @@ export async function searchMemories(options: {
   query?: string;
   location?: string;
   limit?: number;
+  queryEmbedding?: number[] | null;
 }): Promise<{
   memories: MemoryRecord[];
   locations: string[];
   totalCount: number;
+  upcomingCount: number;
 }> {
   await ensureSchema();
   const pool = getPool();
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
   const q = (options.query ?? "").trim();
   const loc = (options.location ?? "").trim();
+  const vecStr =
+    options.queryEmbedding && options.queryEmbedding.length === 768
+      ? `[${options.queryEmbedding.join(",")}]`
+      : null;
 
   const conditions: string[] = [];
   const params: unknown[] = [];
+  let vecIdx = -1;
 
   if (q) {
     params.push(q);
     const qIdx = params.length;
+    let semanticClause = "";
+    if (vecStr) {
+      params.push(vecStr);
+      vecIdx = params.length;
+      semanticClause = ` OR (embedding IS NOT NULL AND (embedding <=> $${vecIdx}::vector) < 0.42)`;
+    }
     conditions.push(`(
       to_tsvector('italian', search_text) @@ websearch_to_tsquery('italian', $${qIdx})
       OR search_text ILIKE '%' || $${qIdx} || '%'
       OR similarity(search_text, $${qIdx}) > 0.18
+      ${semanticClause}
     )`);
   }
 
@@ -185,18 +208,21 @@ export async function searchMemories(options: {
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const orderClause = q
     ? `ORDER BY
-        ts_rank(to_tsvector('italian', search_text), websearch_to_tsquery('italian', $1)) DESC,
-        similarity(search_text, $1) DESC,
+        (
+          ts_rank(to_tsvector('italian', search_text), websearch_to_tsquery('italian', $1)) * 2.0
+          + similarity(search_text, $1)
+          ${vecIdx > 0 ? `+ CASE WHEN embedding IS NOT NULL THEN GREATEST(0, 1 - (embedding <=> $${vecIdx}::vector)) * 1.5 ELSE 0 END` : ""}
+        ) DESC,
         occurred_at DESC`
     : `ORDER BY occurred_at DESC`;
 
   params.push(limit);
   const limitIdx = params.length;
 
-  const [rowsRes, countRes, locsRes] = await Promise.all([
+  const [rowsRes, countRes, upcomingRes, locsRes] = await Promise.all([
     pool.query(
       `
-      SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
+      SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
       FROM memories
       ${whereClause}
       ${orderClause}
@@ -205,6 +231,9 @@ export async function searchMemories(options: {
       params
     ),
     pool.query(`SELECT COUNT(*)::int AS total FROM memories`),
+    pool.query(
+      `SELECT COUNT(*)::int AS upcoming FROM memories WHERE remind_at IS NOT NULL AND completed_at IS NULL`
+    ),
     pool.query(`
       SELECT DISTINCT loc FROM (
         SELECT extracted->>'from_location' AS loc FROM memories
@@ -221,6 +250,7 @@ export async function searchMemories(options: {
     memories: rowsRes.rows.map(mapRow),
     locations: locsRes.rows.map((r: { loc: string }) => r.loc),
     totalCount: countRes.rows[0]?.total ?? 0,
+    upcomingCount: upcomingRes.rows[0]?.upcoming ?? 0,
   };
 }
 
@@ -240,7 +270,7 @@ export async function updateMemory(
         extracted = $4::jsonb,
         updated_at = NOW()
     WHERE id = $1
-    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
+    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
     `,
     [id, rawText.trim(), searchText, JSON.stringify(extracted)]
   );
@@ -252,7 +282,8 @@ export async function enrichMemoryMetadata(
   id: string,
   rawText: string,
   extracted: ExtractedMetadata,
-  remindAt?: string | null
+  remindAt?: string | null,
+  embedding?: number[] | null
 ): Promise<void> {
   await ensureSchema();
   const pool = getPool();
@@ -260,6 +291,8 @@ export async function enrichMemoryMetadata(
   const remindVal = remindAt ? new Date(remindAt) : null;
   const remindIso =
     remindVal && !Number.isNaN(remindVal.getTime()) ? remindVal.toISOString() : null;
+  const vecStr =
+    embedding && embedding.length === 768 ? `[${embedding.join(",")}]` : null;
 
   await pool.query(
     `
@@ -267,10 +300,11 @@ export async function enrichMemoryMetadata(
     SET search_text = $2,
         extracted = $3::jsonb,
         remind_at = COALESCE(remind_at, $4),
+        embedding = COALESCE($5::vector, embedding),
         updated_at = NOW()
     WHERE id = $1
     `,
-    [id, searchText, JSON.stringify(extracted), remindIso]
+    [id, searchText, JSON.stringify(extracted), remindIso, vecStr]
   );
 }
 
@@ -326,16 +360,73 @@ export async function getDueReminders(): Promise<MemoryRecord[]> {
   const pool = getPool();
   const res = await pool.query(
     `
-    SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, created_at, updated_at
+    SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
     FROM memories
     WHERE remind_at IS NOT NULL
       AND reminded_at IS NULL
+      AND completed_at IS NULL
       AND remind_at <= NOW()
     ORDER BY remind_at ASC
     LIMIT 25
     `
   );
   return res.rows.map(mapRow);
+}
+
+export async function getUpcomingReminders(): Promise<MemoryRecord[]> {
+  await ensureSchema();
+  const pool = getPool();
+  const res = await pool.query(
+    `
+    SELECT id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
+    FROM memories
+    WHERE remind_at IS NOT NULL
+      AND completed_at IS NULL
+    ORDER BY remind_at ASC
+    LIMIT 30
+    `
+  );
+  return res.rows.map(mapRow);
+}
+
+export async function completeReminder(id: string): Promise<MemoryRecord | null> {
+  await ensureSchema();
+  const pool = getPool();
+  const res = await pool.query(
+    `
+    UPDATE memories
+    SET completed_at = NOW(),
+        reminded_at = COALESCE(reminded_at, NOW()),
+        updated_at = NOW()
+    WHERE id = $1
+    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
+    `,
+    [id]
+  );
+  if (res.rowCount === 0) return null;
+  return mapRow(res.rows[0]);
+}
+
+export async function snoozeReminder(
+  id: string,
+  newRemindAt: string
+): Promise<MemoryRecord | null> {
+  await ensureSchema();
+  const pool = getPool();
+  const res = await pool.query(
+    `
+    UPDATE memories
+    SET remind_at = $2,
+        reminded_at = NULL,
+        completed_at = NULL,
+        updated_at = NOW()
+    WHERE id = $1
+    RETURNING id, raw_text, extracted, occurred_at, remind_at, reminded_at, completed_at, created_at, updated_at
+    `,
+    [id, new Date(newRemindAt).toISOString()]
+  );
+  if (res.rowCount === 0) return null;
+  return mapRow(res.rows[0]);
 }
 
 export async function markReminderSent(id: string): Promise<void> {

@@ -8,6 +8,7 @@ import {
 } from "@/lib/db";
 import {
   extractMemoryMetadata,
+  generateEmbedding,
   heuristicExtract,
   synthesizeSearchAnswer,
 } from "@/lib/ai";
@@ -38,10 +39,13 @@ export async function GET(request: NextRequest) {
     const synthesize = searchParams.get("synthesize") === "1";
     const limitParam = Number(searchParams.get("limit") ?? "50");
 
+    const queryEmbedding = query.trim() ? await generateEmbedding(query.trim()) : null;
+
     const result = await searchMemories({
       query,
       location,
       limit: Number.isFinite(limitParam) ? limitParam : 50,
+      queryEmbedding,
     });
 
     const synthesis =
@@ -99,15 +103,19 @@ export async function POST(request: NextRequest) {
       effectiveRemindAt
     );
 
-    // Enrich with Gemini AI in the background after sending the instant response
+    // Enrich with Gemini AI + pgvector embedding in the background after sending the instant response
     after(async () => {
       try {
-        const aiExtracted = await extractMemoryMetadata(rawText);
+        const [aiExtracted, embedding] = await Promise.all([
+          extractMemoryMetadata(rawText),
+          generateEmbedding(rawText),
+        ]);
         await enrichMemoryMetadata(
           created.id,
           rawText,
           aiExtracted,
-          body.remind_at ?? aiExtracted.remind_at ?? null
+          body.remind_at ?? aiExtracted.remind_at ?? null,
+          embedding
         );
       } catch (bgErr) {
         console.warn("Background AI enrichment failed:", bgErr);
