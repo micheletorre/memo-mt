@@ -62,7 +62,7 @@ function parseItalianReminder(rawText: string): string | null {
   return null;
 }
 
-function heuristicExtract(rawText: string): ExtractedMetadata {
+export function heuristicExtract(rawText: string): ExtractedMetadata {
   const lower = rawText.toLowerCase();
   const remindAt = parseItalianReminder(rawText);
   const isReminder = Boolean(remindAt) || /\b(ricordami|promemoria|avvisami|notificami)\b/.test(lower);

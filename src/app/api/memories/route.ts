@@ -1,11 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
   createMemory,
+  enrichMemoryMetadata,
   isDatabaseConfigured,
   searchMemories,
 } from "@/lib/db";
-import { extractMemoryMetadata, synthesizeSearchAnswer } from "@/lib/ai";
+import {
+  extractMemoryMetadata,
+  heuristicExtract,
+  synthesizeSearchAnswer,
+} from "@/lib/ai";
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -85,14 +90,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const extracted = await extractMemoryMetadata(rawText);
-    const effectiveRemindAt = body.remind_at ?? extracted.remind_at ?? null;
+    const fastExtracted = heuristicExtract(rawText);
+    const effectiveRemindAt = body.remind_at ?? fastExtracted.remind_at ?? null;
     const created = await createMemory(
       rawText,
-      extracted,
+      fastExtracted,
       body.occurred_at,
       effectiveRemindAt
     );
+
+    // Enrich with Gemini AI in the background after sending the instant response
+    after(async () => {
+      try {
+        const aiExtracted = await extractMemoryMetadata(rawText);
+        await enrichMemoryMetadata(
+          created.id,
+          rawText,
+          aiExtracted,
+          body.remind_at ?? aiExtracted.remind_at ?? null
+        );
+      } catch (bgErr) {
+        console.warn("Background AI enrichment failed:", bgErr);
+      }
+    });
 
     return NextResponse.json({ memory: created }, { status: 201 });
   } catch (err) {

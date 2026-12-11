@@ -248,6 +248,32 @@ export async function updateMemory(
   return mapRow(res.rows[0]);
 }
 
+export async function enrichMemoryMetadata(
+  id: string,
+  rawText: string,
+  extracted: ExtractedMetadata,
+  remindAt?: string | null
+): Promise<void> {
+  await ensureSchema();
+  const pool = getPool();
+  const searchText = buildSearchText(rawText, extracted);
+  const remindVal = remindAt ? new Date(remindAt) : null;
+  const remindIso =
+    remindVal && !Number.isNaN(remindVal.getTime()) ? remindVal.toISOString() : null;
+
+  await pool.query(
+    `
+    UPDATE memories
+    SET search_text = $2,
+        extracted = $3::jsonb,
+        remind_at = COALESCE(remind_at, $4),
+        updated_at = NOW()
+    WHERE id = $1
+    `,
+    [id, searchText, JSON.stringify(extracted), remindIso]
+  );
+}
+
 export async function deleteMemory(id: string): Promise<boolean> {
   await ensureSchema();
   const pool = getPool();

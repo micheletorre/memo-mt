@@ -198,6 +198,7 @@ export default function MemoryConsole({
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [actionWave, setActionWave] = useState<{ id: number; type: EventType } | null>(null);
   const [avatarBounce, setAvatarBounce] = useState(false);
+  const [mode, setMode] = useState<"write" | "search">("write");
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
@@ -216,12 +217,13 @@ export default function MemoryConsole({
     return () => clearTimeout(t);
   }, [isLaunching]);
 
-  // Keyboard shortcut Ctrl+K / Cmd+K
+  // Keyboard shortcut Ctrl+K / Cmd+K switches to Search mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        inputRef.current?.focus();
+        setMode("search");
+        setTimeout(() => inputRef.current?.focus(), 0);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -385,19 +387,21 @@ export default function MemoryConsole({
     [dbConfigured]
   );
 
-  // Debounced live search as the user types
+  // Debounced live search ONLY when in search mode or browsing/filtering
   useEffect(() => {
     if (!dbConfigured) return;
-    const trimmed = input.trim();
+    if (mode !== "search" && !selectedLocation && !showAllArchive) return;
+
+    const trimmed = mode === "search" ? input.trim() : "";
     const timer = setTimeout(() => {
       if (trimmed.length === 0) {
         setSynthesis(null);
       }
       void fetchMemories(trimmed, selectedLocation, false);
-    }, 220);
+    }, 200);
 
     return () => clearTimeout(timer);
-  }, [input, selectedLocation, dbConfigured, fetchMemories]);
+  }, [input, mode, selectedLocation, showAllArchive, dbConfigured, fetchMemories]);
 
   const handleSave = async (textOverride?: string) => {
     const raw = (textOverride ?? input).trim();
@@ -447,6 +451,15 @@ export default function MemoryConsole({
       setTimeout(() => setActionWave(null), 950);
 
       setJustArchived(created);
+      setTotalCount((c) => c + 1);
+      const newLocs = [
+        ...(created.extracted?.from_location ? [created.extracted.from_location] : []),
+        ...(created.extracted?.to_locations ?? []),
+      ].filter((l) => l && l.trim().length > 0);
+      if (newLocs.length > 0) {
+        setLocations((prev) => Array.from(new Set([...prev, ...newLocs])).sort());
+      }
+
       setTimeout(() => {
         setJustArchived(null);
         setAvatarBounce(true);
@@ -454,7 +467,6 @@ export default function MemoryConsole({
       }, 2250);
 
       showToast("Salvato nella tua memoria");
-      await fetchMemories("", "", false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Errore salvataggio");
     } finally {
@@ -566,7 +578,8 @@ export default function MemoryConsole({
 
   const isLight = theme === "light";
   const hasQuery = input.trim().length > 0;
-  const isFiltering = hasQuery || selectedLocation.length > 0;
+  const isSearchMode = mode === "search";
+  const isFiltering = (isSearchMode && hasQuery) || selectedLocation.length > 0;
   const showResults = isFiltering || showAllArchive;
   const faceState: TalkingFaceState = isListening
     ? "listening"
@@ -910,17 +923,75 @@ export default function MemoryConsole({
                 />
               )}
             </AnimatePresence>
+            {/* Mode Switcher: Scrivi vs Cerca */}
+            <div className="mb-1 flex items-center justify-between px-2.5 pt-1 sm:px-3">
+              <div
+                className={`inline-flex rounded-full p-1 ${
+                  isLight ? "bg-[#F4F1EA]" : "bg-[#14161B]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("write");
+                    setSynthesis(null);
+                    setSelectedLocation("");
+                    setShowAllArchive(false);
+                    inputRef.current?.focus();
+                  }}
+                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition sm:text-sm ${
+                    !isSearchMode
+                      ? "bg-[#2CA568] text-white shadow-sm"
+                      : isLight
+                      ? "text-stone-600 hover:text-stone-900"
+                      : "text-stone-400 hover:text-stone-200"
+                  }`}
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>Scrivi</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("search");
+                    setTimeout(() => inputRef.current?.focus(), 0);
+                  }}
+                  className={`flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold transition sm:text-sm ${
+                    isSearchMode
+                      ? "bg-[#466CE3] text-white shadow-sm"
+                      : isLight
+                      ? "text-stone-600 hover:text-stone-900"
+                      : "text-stone-400 hover:text-stone-200"
+                  }`}
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>Cerca</span>
+                </button>
+              </div>
+              <span
+                className={`hidden text-[11px] sm:inline ${
+                  isLight ? "text-stone-400" : "text-stone-500"
+                }`}
+              >
+                {isSearchMode ? "Ricerca istantanea attiva" : "Modalità inserimento rapido"}
+              </span>
+            </div>
+
             <div className="flex items-start gap-3 px-2.5 pt-2 pb-1 sm:px-3">
               <div
                 className={`mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                  isLight
-                    ? "bg-sky-50 text-sky-600"
-                    : "bg-white/[0.06] text-cyan-300"
+                  isSearchMode
+                    ? isLight
+                      ? "bg-[#EEF2FF] text-[#3557C7]"
+                      : "bg-[#466CE3]/20 text-[#93B4FF]"
+                    : isLight
+                    ? "bg-[#ECFDF5] text-[#2CA568]"
+                    : "bg-[#2CA568]/15 text-[#6EE7B7]"
                 }`}
               >
                 {isSearching ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
-                ) : hasQuery ? (
+                ) : isSearchMode ? (
                   <Search className="h-5 w-5" />
                 ) : (
                   <Plus className="h-5 w-5" />
@@ -929,22 +1000,30 @@ export default function MemoryConsole({
 
               <textarea
                 ref={inputRef}
-                rows={showResults || editingId ? 1 : 4}
+                rows={isSearchMode || showResults || editingId ? 1 : 4}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    void handleSave();
+                    if (isSearchMode) {
+                      void handleAskAI();
+                    } else {
+                      void handleSave();
+                    }
                   } else if (e.key === "Escape" && hasQuery) {
                     e.preventDefault();
                     setInput("");
                     setSynthesis(null);
                   }
                 }}
-                placeholder="Scrivi un appunto da salvare o una parola da cercare…"
+                placeholder={
+                  isSearchMode
+                    ? "Scrivi una parola per cercare nell'archivio…"
+                    : "Scrivi o detta un appunto, uno spostamento o un promemoria…"
+                }
                 className={`w-full resize-none bg-transparent text-[17px] leading-relaxed transition-all focus:outline-none sm:text-lg ${
-                  showResults || editingId
+                  isSearchMode || showResults || editingId
                     ? "min-h-[38px]"
                     : "min-h-[112px] sm:min-h-[120px]"
                 } ${
@@ -1109,7 +1188,7 @@ export default function MemoryConsole({
               </div>
 
               <div className="flex items-center gap-2">
-                {hasQuery && memories.length > 0 && (
+                {isSearchMode && hasQuery && memories.length > 0 && (
                   <button
                     type="button"
                     onClick={() => void handleAskAI()}
@@ -1129,19 +1208,21 @@ export default function MemoryConsole({
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => void handleSave()}
-                  disabled={!hasQuery || isSaving || !dbConfigured}
-                  className="flex items-center gap-1.5 rounded-full bg-[#2CA568] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#25905A] disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
-                >
-                  {isSaving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                  <span>Archivia</span>
-                </button>
+                {!isSearchMode && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSave()}
+                    disabled={!hasQuery || isSaving || !dbConfigured}
+                    className="flex items-center gap-1.5 rounded-full bg-[#2CA568] px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#25905A] disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+                  >
+                    {isSaving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Plus className="h-4 w-4" />
+                    )}
+                    <span>Archivia</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
