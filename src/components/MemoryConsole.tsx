@@ -181,6 +181,8 @@ export default function MemoryConsole({
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
+  const [isUpdatingId, setIsUpdatingId] = useState<string | null>(null);
+  const [justUpdatedId, setJustUpdatedId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [isCleaningVoice, setIsCleaningVoice] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -494,7 +496,9 @@ export default function MemoryConsole({
 
   const handleUpdate = async (id: string) => {
     const raw = editingText.trim();
-    if (!raw) return;
+    if (!raw || isUpdatingId) return;
+    setIsUpdatingId(id);
+    setErrorMsg(null);
     try {
       const res = await fetch(`/api/memories/${id}`, {
         method: "PATCH",
@@ -503,13 +507,23 @@ export default function MemoryConsole({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Aggiornamento fallito");
+      const updated = data.memory as MemoryRecord;
       setMemories((prev) =>
-        prev.map((m) => (m.id === id ? (data.memory as MemoryRecord) : m))
+        prev.map((m) => (m.id === id ? updated : m))
       );
       setEditingId(null);
-      showToast("Appunto aggiornato");
+      setJustUpdatedId(id);
+      setTimeout(() => setJustUpdatedId(null), 2000);
+      if (soundEnabled) {
+        playArchiveSound(updated.extracted?.event_type || "note");
+      }
+      setAvatarBounce(true);
+      setTimeout(() => setAvatarBounce(false), 600);
+      showToast("Modifica salvata!");
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Errore aggiornamento");
+    } finally {
+      setIsUpdatingId(null);
     }
   };
 
@@ -1537,17 +1551,27 @@ export default function MemoryConsole({
                     EVENT_LABELS[memory.extracted?.event_type || "note"] ??
                     EVENT_LABELS.note;
                   const isEditing = editingId === memory.id;
+                  const isJustUpdated = justUpdatedId === memory.id;
+                  const isUpdating = isUpdatingId === memory.id;
 
                   return (
                     <motion.article
                       key={memory.id}
                       layout
                       initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        scale: isJustUpdated ? [1, 1.015, 1] : 1,
+                      }}
                       exit={{ opacity: 0, scale: 0.96 }}
-                      transition={{ duration: 0.2 }}
+                      transition={{ duration: 0.25 }}
                       className={`group relative rounded-[24px] border p-4 transition sm:p-5 ${
-                        isLight
+                        isJustUpdated
+                          ? isLight
+                            ? "border-[#2CA568] bg-[#ECFDF5]/60 shadow-[0_12px_30px_-10px_rgba(44,165,104,0.35)]"
+                            : "border-[#2CA568] bg-[#2CA568]/15 shadow-[0_12px_30px_-10px_rgba(44,165,104,0.35)]"
+                          : isLight
                           ? "border-[#E5DFD2] bg-white shadow-[0_8px_24px_-14px_rgba(31,36,33,0.1)] hover:border-[#D4CCBC]"
                           : "border-[#2C313A] bg-[#1E2128] shadow-lg hover:border-[#3A404B]"
                       }`}
@@ -1575,6 +1599,19 @@ export default function MemoryConsole({
                             <span className="opacity-40">·</span>
                             <span>{dt.relative}</span>
                           </span>
+                          <AnimatePresence>
+                            {isJustUpdated && (
+                              <motion.span
+                                initial={{ opacity: 0, scale: 0.85 }}
+                                animate={{ opacity: 1, scale: 1 }}
+                                exit={{ opacity: 0, scale: 0.85 }}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#2CA568] px-2.5 py-0.5 text-xs font-semibold text-white"
+                              >
+                                <Check className="h-3 w-3" />
+                                Salvato
+                              </motion.span>
+                            )}
+                          </AnimatePresence>
                         </div>
 
                         <div className="flex items-center gap-1 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">
@@ -1629,9 +1666,20 @@ export default function MemoryConsole({
                             <button
                               type="button"
                               onClick={() => void handleUpdate(memory.id)}
-                              className="rounded-full bg-cyan-500 px-4 py-1.5 text-xs font-semibold text-slate-950 transition hover:brightness-110 sm:text-sm"
+                              disabled={isUpdating || !editingText.trim()}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#2CA568] px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#25905A] disabled:opacity-50 sm:text-sm"
                             >
-                              Salva modifiche
+                              {isUpdating ? (
+                                <>
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  <span>Salvataggio…</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="h-3.5 w-3.5" />
+                                  <span>Salva modifiche</span>
+                                </>
+                              )}
                             </button>
                           </div>
                         </div>

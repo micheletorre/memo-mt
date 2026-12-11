@@ -1,7 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { getSession } from "@/lib/auth";
-import { deleteMemory, isDatabaseConfigured, updateMemory } from "@/lib/db";
-import { extractMemoryMetadata } from "@/lib/ai";
+import {
+  deleteMemory,
+  enrichMemoryMetadata,
+  isDatabaseConfigured,
+  updateMemory,
+} from "@/lib/db";
+import { extractMemoryMetadata, heuristicExtract } from "@/lib/ai";
 
 export async function PATCH(
   request: NextRequest,
@@ -23,11 +28,25 @@ export async function PATCH(
       return NextResponse.json({ error: "Il testo non può essere vuoto." }, { status: 400 });
     }
 
-    const extracted = await extractMemoryMetadata(rawText);
-    const updated = await updateMemory(id, rawText, extracted);
+    const fastExtracted = heuristicExtract(rawText);
+    const updated = await updateMemory(id, rawText, fastExtracted);
     if (!updated) {
       return NextResponse.json({ error: "Nota non trovata." }, { status: 404 });
     }
+
+    after(async () => {
+      try {
+        const aiExtracted = await extractMemoryMetadata(rawText);
+        await enrichMemoryMetadata(
+          id,
+          rawText,
+          aiExtracted,
+          aiExtracted.remind_at ?? null
+        );
+      } catch (bgErr) {
+        console.warn("Background AI enrichment on PATCH failed:", bgErr);
+      }
+    });
 
     return NextResponse.json({ memory: updated });
   } catch (err) {
