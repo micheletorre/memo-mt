@@ -5,6 +5,7 @@ import {
   markReminderSent,
 } from "@/lib/db";
 import { broadcastPushNotification } from "@/lib/push";
+import { sendReminderEmail } from "@/lib/email";
 
 function isAuthorized(request: NextRequest): boolean {
   const secret = process.env.CRON_SECRET;
@@ -27,18 +28,24 @@ async function handleCron(request: NextRequest) {
   let notified = 0;
 
   for (const reminder of due) {
-    const title = reminder.extracted?.short_title
-      ? `🔔 Promemoria: ${reminder.extracted.short_title}`
-      : "🔔 Promemoria MEMO·MT";
+    const shortTitle = reminder.extracted?.short_title || reminder.raw_text.slice(0, 60);
+    const title = `🔔 Promemoria: ${shortTitle}`;
 
-    const res = await broadcastPushNotification({
-      title,
-      body: reminder.raw_text,
-      url: "/",
-      tag: `reminder-${reminder.id}`,
-    });
+    const [pushRes, emailSent] = await Promise.all([
+      broadcastPushNotification({
+        title,
+        body: reminder.raw_text,
+        url: "/",
+        tag: `reminder-${reminder.id}`,
+      }),
+      sendReminderEmail({
+        title: shortTitle,
+        body: reminder.raw_text,
+        remindAt: reminder.remind_at,
+      }),
+    ]);
 
-    if (res.sent > 0 || res.failed === 0) {
+    if (emailSent || pushRes.sent > 0 || pushRes.failed === 0) {
       await markReminderSent(reminder.id);
       notified += 1;
     }

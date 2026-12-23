@@ -18,7 +18,7 @@ function getRomeOffsetMinutes(date: Date): number {
 
 function parseItalianReminder(rawText: string): string | null {
   const lower = rawText.toLowerCase();
-  const hasReminderIntent = /\b(ricordami|promemoria|avvisami|ricorda|notificami)\b/.test(lower);
+  const hasReminderIntent = /\b(ricordami|promemoria|avvisami|ricorda|notificami|sveglia)\b/.test(lower);
 
   // 1. "tra/fra X minuti/ore"
   const relMatch = lower.match(/\b(?:tra|fra)\s+(\d+|un|una)\s+(minut[oi]|or[ae])\b/);
@@ -65,7 +65,7 @@ function parseItalianReminder(rawText: string): string | null {
 export function heuristicExtract(rawText: string): ExtractedMetadata {
   const lower = rawText.toLowerCase();
   const remindAt = parseItalianReminder(rawText);
-  const isReminder = Boolean(remindAt) || /\b(ricordami|promemoria|avvisami|notificami)\b/.test(lower);
+  const isReminder = Boolean(remindAt) || /\b(ricordami|promemoria|avvisami|notificami|sveglia)\b/.test(lower);
   const isMove =
     !isReminder &&
     /\b(prendo|preso|sposto|spostato|spostate|spostati|porto|portato|portate|portati|destinat[oaie]|messo|mess[aei]|riportat[oaie])\b/.test(
