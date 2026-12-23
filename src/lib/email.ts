@@ -1,6 +1,6 @@
 import "server-only";
 import nodemailer from "nodemailer";
-import { getAllowedEmail } from "./auth";
+import { getAllowedEmail, signReminderToken } from "./auth";
 
 function escapeHtml(str: string): string {
   return str
@@ -11,11 +11,15 @@ function escapeHtml(str: string): string {
 }
 
 export async function sendReminderEmail(params: {
+  id?: string;
   title: string;
   body: string;
   remindAt?: string | null;
 }): Promise<boolean> {
   const toEmail = getAllowedEmail();
+  const completeUrl = params.id
+    ? `https://memo-mt.vercel.app/api/reminders/${params.id}/complete?token=${signReminderToken(params.id)}`
+    : null;
   const formattedTime = params.remindAt
     ? new Intl.DateTimeFormat("it-IT", {
         dateStyle: "full",
@@ -43,9 +47,18 @@ export async function sendReminderEmail(params: {
           <p style="margin:0 0 22px; font-size:13px; color:#78716C;">
             📅 Scadenza: <strong>${escapeHtml(formattedTime)}</strong>
           </p>
-          <a href="https://memo-mt.vercel.app" style="display:inline-block; background:#2CA568; color:#FFFFFF; text-decoration:none; font-weight:600; font-size:14px; padding:11px 22px; border-radius:999px;">
-            Apri MEMO·MT
-          </a>
+          <div style="display:flex; flex-wrap:wrap; gap:10px;">
+            ${
+              completeUrl
+                ? `<a href="${completeUrl}" style="display:inline-block; background:#2CA568; color:#FFFFFF; text-decoration:none; font-weight:600; font-size:14px; padding:11px 22px; border-radius:999px; margin-right:8px;">
+                    ✓ Segna come Fatto
+                  </a>`
+                : ""
+            }
+            <a href="https://memo-mt.vercel.app" style="display:inline-block; background:#F4F1EA; color:#1F2421; border:1px solid #DED8CA; text-decoration:none; font-weight:600; font-size:14px; padding:11px 22px; border-radius:999px;">
+              Apri MEMO·MT
+            </a>
+          </div>
         </div>
       </div>
     </div>

@@ -39,6 +39,7 @@ async function handleCron(request: NextRequest) {
         tag: `reminder-${reminder.id}`,
       }),
       sendReminderEmail({
+        id: reminder.id,
         title: shortTitle,
         body: reminder.raw_text,
         remindAt: reminder.remind_at,

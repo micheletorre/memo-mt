@@ -1,4 +1,5 @@
 import "server-only";
+import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import type { SessionUser } from "./types";
@@ -91,4 +92,21 @@ export async function consumeOAuthStateCookie(): Promise<string | null> {
     cookieStore.delete(OAUTH_STATE_COOKIE);
   }
   return val;
+}
+
+export function signReminderToken(reminderId: string): string {
+  const key = getSecretKey();
+  return crypto
+    .createHmac("sha256", key)
+    .update(`complete:${reminderId}`)
+    .digest("hex");
+}
+
+export function verifyReminderToken(reminderId: string, token: string): boolean {
+  if (!token || !/^[a-f0-9]{64}$/i.test(token)) return false;
+  const expected = signReminderToken(reminderId);
+  return crypto.timingSafeEqual(
+    Buffer.from(expected, "hex"),
+    Buffer.from(token.toLowerCase(), "hex")
+  );
 }

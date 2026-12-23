@@ -627,9 +627,16 @@ export default function MemoryConsole({
       });
       if (!res.ok) throw new Error("Aggiornamento promemoria fallito");
       const data = (await res.json()) as { reminder: MemoryRecord };
+      setMemories((prev) =>
+        prev.map((m) => (m.id === id ? data.reminder : m))
+      );
       if (action === "complete") {
         setUpcomingReminders((prev) => prev.filter((r) => r.id !== id));
         setUpcomingCount((c) => Math.max(0, c - 1));
+        setJustUpdatedId(id);
+        setTimeout(() => setJustUpdatedId(null), 2000);
+        setAvatarBounce(true);
+        setTimeout(() => setAvatarBounce(false), 600);
         if (soundEnabled) playArchiveSound("note");
         showToast("Promemoria completato!");
       } else {
@@ -1983,21 +1990,33 @@ export default function MemoryConsole({
                           }`}
                         >
                           {memory.remind_at && (
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
-                                memory.reminded_at
-                                  ? isLight
-                                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
-                                    : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
-                                  : isLight
-                                  ? "border-amber-300 bg-amber-50 text-amber-800"
-                                  : "border-amber-400/30 bg-amber-500/10 text-amber-200"
-                              }`}
-                            >
-                              <BellRing className="h-3.5 w-3.5" />
-                              {formatDateTime(memory.remind_at).full}
-                              {memory.reminded_at ? " ✓" : ""}
-                            </span>
+                            <>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${
+                                  memory.completed_at
+                                    ? isLight
+                                      ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                      : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"
+                                    : isLight
+                                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                                    : "border-amber-400/30 bg-amber-500/10 text-amber-200"
+                                }`}
+                              >
+                                <BellRing className="h-3.5 w-3.5" />
+                                {formatDateTime(memory.remind_at).full}
+                                {memory.completed_at ? " · Fatto ✓" : ""}
+                              </span>
+                              {!memory.completed_at && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleReminderAction(memory.id, "complete")}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[#2CA568] px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#25905A]"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  Fatto
+                                </button>
+                              )}
+                            </>
                           )}
                           {memory.extracted.items?.map((item, idx) => (
                             <span
