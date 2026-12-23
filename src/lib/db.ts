@@ -283,7 +283,8 @@ export async function enrichMemoryMetadata(
   rawText: string,
   extracted: ExtractedMetadata,
   remindAt?: string | null,
-  embedding?: number[] | null
+  embedding?: number[] | null,
+  overwriteRemindAt = false
 ): Promise<void> {
   await ensureSchema();
   const pool = getPool();
@@ -299,12 +300,12 @@ export async function enrichMemoryMetadata(
     UPDATE memories
     SET search_text = $2,
         extracted = $3::jsonb,
-        remind_at = COALESCE(remind_at, $4),
+        remind_at = CASE WHEN $6 THEN COALESCE($4, remind_at) ELSE COALESCE(remind_at, $4) END,
         embedding = COALESCE($5::vector, embedding),
         updated_at = NOW()
     WHERE id = $1
     `,
-    [id, searchText, JSON.stringify(extracted), remindIso, vecStr]
+    [id, searchText, JSON.stringify(extracted), remindIso, vecStr, overwriteRemindAt]
   );
 }
 

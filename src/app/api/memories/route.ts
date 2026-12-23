@@ -115,7 +115,8 @@ export async function POST(request: NextRequest) {
           rawText,
           aiExtracted,
           body.remind_at ?? aiExtracted.remind_at ?? null,
-          embedding
+          embedding,
+          !body.remind_at
         );
       } catch (bgErr) {
         console.warn("Background AI enrichment failed:", bgErr);
