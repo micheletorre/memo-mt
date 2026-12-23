@@ -35,6 +35,33 @@ const ITALIAN_NUMBER_WORDS: Record<string, number> = {
   quarantacinque: 45,
 };
 
+const ITALIAN_MONTHS: Record<string, number> = {
+  gennaio: 0,
+  febbraio: 1,
+  marzo: 2,
+  aprile: 3,
+  maggio: 4,
+  giugno: 5,
+  luglio: 6,
+  agosto: 7,
+  settembre: 8,
+  ottobre: 9,
+  novembre: 10,
+  dicembre: 11,
+};
+
+function buildRomeDate(
+  year: number,
+  monthZeroBased: number,
+  day: number,
+  hour: number,
+  minute: number
+): Date {
+  const probe = new Date(Date.UTC(year, monthZeroBased, day, hour, minute, 0, 0));
+  const offsetMin = getRomeOffsetMinutes(probe);
+  return new Date(probe.getTime() - offsetMin * 60_000);
+}
+
 function parseItalianReminder(rawText: string): string | null {
   const lower = rawText.toLowerCase();
   const hasReminderIntent = /\b(ricordami|ricordarmi|promemoria|avvisami|ricorda|notificami|sveglia)\b/.test(lower);
@@ -57,8 +84,64 @@ function parseItalianReminder(rawText: string): string | null {
     }
   }
 
-  // 2. "(oggi|domani) alle HH[:.,]MM" or "alle HH[:.,]MM" (when reminder intent is present)
+  // Optional time "alle HH[:.,]MM"
   const timeMatch = lower.match(/\b(?:(oggi|domani)\s+)?alle\s+(\d{1,2})(?:[:.,](\d{2}))?\b/);
+  const explicitHour = timeMatch ? Number(timeMatch[2]) : null;
+  const explicitMinute = timeMatch?.[3] ? Number(timeMatch[3]) : 0;
+
+  // 2. Explicit Italian date: "29 dicembre" or "15 gennaio 2027" or "29/12"
+  const monthPattern = Object.keys(ITALIAN_MONTHS).join("|");
+  const textDateMatch = lower.match(
+    new RegExp(`\\b(\\d{1,2})\\s+(${monthPattern})(?:\\s+(\\d{4}))?\\b`)
+  );
+  const slashDateMatch = lower.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+
+  if ((textDateMatch || slashDateMatch) && hasReminderIntent) {
+    const now = new Date();
+    const offsetMin = getRomeOffsetMinutes(now);
+    const romeNow = new Date(now.getTime() + offsetMin * 60_000);
+    const currentYear = romeNow.getUTCFullYear();
+
+    let day = 1;
+    let month = 0;
+    let year = currentYear;
+    let hasExplicitYear = false;
+
+    if (textDateMatch) {
+      day = Number(textDateMatch[1]);
+      month = ITALIAN_MONTHS[textDateMatch[2]];
+      if (textDateMatch[3]) {
+        year = Number(textDateMatch[3]);
+        hasExplicitYear = true;
+      }
+    } else if (slashDateMatch) {
+      day = Number(slashDateMatch[1]);
+      month = Number(slashDateMatch[2]) - 1;
+      if (slashDateMatch[3]) {
+        year = slashDateMatch[3].length === 2 ? 2000 + Number(slashDateMatch[3]) : Number(slashDateMatch[3]);
+        hasExplicitYear = true;
+      }
+    }
+
+    if (day >= 1 && day <= 31 && month >= 0 && month <= 11) {
+      const h = explicitHour !== null && explicitHour <= 23 ? explicitHour : 9;
+      const m = explicitMinute <= 59 ? explicitMinute : 0;
+      let target = buildRomeDate(year, month, day, h, m);
+      if (!hasExplicitYear && target.getTime() <= now.getTime()) {
+        target = buildRomeDate(year + 1, month, day, h, m);
+      }
+
+      // Adjust if user asked for "il giorno prima" or "qualche giorno prima"
+      if (/\b(?:il\s+)?giorno\s+prima\b/.test(lower)) {
+        target = new Date(target.getTime() - 86_400_000);
+      } else if (/\bqualche\s+giorno\s+prima\b/.test(lower)) {
+        target = new Date(target.getTime() - 3 * 86_400_000);
+      }
+      return target.toISOString();
+    }
+  }
+
+  // 3. "(oggi|domani) alle HH[:.,]MM" or "alle HH[:.,]MM" (when reminder intent is present)
   if (timeMatch && (hasReminderIntent || timeMatch[1])) {
     const dayWord = timeMatch[1];
     const hour = Number(timeMatch[2]);
