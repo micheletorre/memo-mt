@@ -16,14 +16,41 @@ function getRomeOffsetMinutes(date: Date): number {
   return Math.round((new Date(romeStr).getTime() - new Date(utcStr).getTime()) / 60_000);
 }
 
+const ITALIAN_NUMBER_WORDS: Record<string, number> = {
+  un: 1,
+  uno: 1,
+  una: 1,
+  due: 2,
+  tre: 3,
+  quattro: 4,
+  cinque: 5,
+  sei: 6,
+  sette: 7,
+  otto: 8,
+  nove: 9,
+  dieci: 10,
+  quindici: 15,
+  venti: 20,
+  trenta: 30,
+  quarantacinque: 45,
+};
+
 function parseItalianReminder(rawText: string): string | null {
   const lower = rawText.toLowerCase();
-  const hasReminderIntent = /\b(ricordami|promemoria|avvisami|ricorda|notificami|sveglia)\b/.test(lower);
+  const hasReminderIntent = /\b(ricordami|ricordarmi|promemoria|avvisami|ricorda|notificami|sveglia)\b/.test(lower);
 
-  // 1. "tra/fra X minuti/ore"
-  const relMatch = lower.match(/\b(?:tra|fra)\s+(\d+|un|una)\s+(minut[oi]|or[ae])\b/);
+  // 0. "tra/fra mezz'ora" or "mezza ora"
+  if (/\b(?:tra|fra)\s+(?:mezz'ora|mezza\s+ora)\b/.test(lower)) {
+    return new Date(Date.now() + 30 * 60_000).toISOString();
+  }
+
+  // 1. "tra/fra <number or Italian word> minuti/ore"
+  const relMatch = lower.match(
+    /\b(?:tra|fra)\s+(\d+|un|uno|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|quindici|venti|trenta|quarantacinque)\s+(minut[oi]|or[ae])\b/
+  );
   if (relMatch) {
-    const qty = relMatch[1] === "un" || relMatch[1] === "una" ? 1 : Number(relMatch[1]);
+    const token = relMatch[1];
+    const qty = token in ITALIAN_NUMBER_WORDS ? ITALIAN_NUMBER_WORDS[token] : Number(token);
     if (Number.isFinite(qty) && qty > 0) {
       const ms = relMatch[2].startsWith("or") ? qty * 3_600_000 : qty * 60_000;
       return new Date(Date.now() + ms).toISOString();
